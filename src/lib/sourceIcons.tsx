@@ -3,7 +3,7 @@ import Crab from "@meteor-icons/react/icons/crab";
 import Openai from "@meteor-icons/react/icons/openai";
 import {
   BrainCircuit,
-  Feather,
+  Dna,
   Hand,
   Pi,
   Terminal,
@@ -31,7 +31,7 @@ const SOURCE_ICONS: Record<TrajectorySource, OutlineIcon> = {
   codex: Openai,
   "letta-code": BrainCircuit,
   deepagents: Waypoints,
-  hermes: Feather,
+  hermes: Dna,
   openclaw: Crab,
   openhands: Hand,
   pi: Pi,

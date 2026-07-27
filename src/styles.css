@@ -172,8 +172,8 @@ button:disabled {
 }
 
 .sync-progress.is-indeterminate i {
-  width: 30%;
-  animation: sync-progress-slide 1.4s ease-in-out infinite;
+  width: 40%;
+  animation: sync-progress-slide 1.82s ease-in-out infinite;
 }
 
 @keyframes sync-progress-slide {
@@ -447,7 +447,6 @@ button:disabled {
 }
 
 .source-mark:is(
-    [data-source="codex"],
     [data-source="deepagents"],
     [data-source="letta-code"],
     [data-source="openclaw"],
@@ -456,6 +455,10 @@ button:disabled {
   )
   > svg {
   transform: translateX(-0.5px);
+}
+
+.source-mark[data-source="codex"] > svg {
+  transform: translateX(-0.25px);
 }
 
 .source-name {
@@ -1340,16 +1343,29 @@ button:disabled {
 }
 
 .inspector-raw {
-  gap: 8px;
+  gap: 0;
+  overflow: hidden;
+  padding: 0;
+}
+
+.inspector-raw > .inspector-key {
+  flex: 0 0 auto;
+  padding: 13px 13px 8px;
+}
+
+.inspector-raw > .inspector-quiet {
+  padding: 2px 13px 13px;
 }
 
 .inspector-raw pre {
-  max-height: 300px;
+  min-height: 0;
+  flex: 1 1 0;
   margin: 0;
   overflow: auto;
-  padding: 8px 9px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  padding: 10px 13px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
   background: var(--content);
   color: var(--soft);
   font-size: 10px;
@@ -1360,6 +1376,7 @@ button:disabled {
 
 .inspector-load {
   align-self: start;
+  margin: 2px 13px 13px;
   padding: 4px 8px;
   font-size: var(--caption-font-size);
 }
