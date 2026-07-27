@@ -7,6 +7,7 @@ import test from "node:test";
 import {
   SUPPORTED_SOURCES,
   assembleOpenHandsEvents,
+  deepAgentsDependenciesAvailable,
   deriveTitle,
   normalizeListing,
   streamSource,
@@ -23,6 +24,13 @@ test("worker catalog covers every Trajectory listing source", () => {
     "openhands",
     "pi",
   ]);
+});
+
+test("treats an unavailable Python interpreter as missing Deep Agents dependencies", () => {
+  assert.equal(
+    deepAgentsDependenciesAvailable("/missing/trajectories-python"),
+    false,
+  );
 });
 
 test("normalizes a listed Codex rollout and derives its title", async () => {
@@ -297,4 +305,35 @@ test("streams only changed trajectories and reports discovery failures as incomp
   assert.equal(failed.complete, false);
   assert.equal(failed.error, "store unavailable");
   assert.equal(failedEvents.length, 1);
+});
+
+test("skips Deep Agents discovery when Python dependencies are unavailable", async () => {
+  const events: Array<Record<string, unknown>> = [];
+  let discoveryCalls = 0;
+  let normalizationCalls = 0;
+  const footer = await streamSource(
+    "deepagents",
+    undefined,
+    new Map(),
+    async (event) => {
+      events.push(event);
+    },
+    {
+      deepAgentsDependenciesAvailable: () => false,
+      discover: async () => {
+        discoveryCalls += 1;
+        return [{ id: "checkpoint-1", path: "/tmp/sessions.db" }];
+      },
+      normalize: async () => {
+        normalizationCalls += 1;
+        throw new Error("Deep Agents normalization should be skipped");
+      },
+    },
+  );
+
+  assert.equal(discoveryCalls, 0);
+  assert.equal(normalizationCalls, 0);
+  assert.deepEqual(events, [footer]);
+  assert.equal(footer.complete, true);
+  assert.equal(footer.error, undefined);
 });

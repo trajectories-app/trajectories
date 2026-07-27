@@ -3,6 +3,7 @@ import {
   normalizeCheckpoint,
   normalizeTranscript,
 } from "@letta-ai/trajectory";
+import { spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import {
   createWriteStream,
@@ -35,6 +36,22 @@ const FILE_SOURCES = new Set([
 // Bump this alongside Rust's migration fingerprint whenever normalization
 // behavior changes and unchanged native transcripts need to be reprocessed.
 const NORMALIZER_CACHE_VERSION = 3;
+const DEEP_AGENTS_DEPENDENCY_PROBE = [
+  "from langchain_core.messages import AIMessage, HumanMessage, ToolMessage",
+  "from langgraph.checkpoint.sqlite import SqliteSaver",
+  "from langgraph.graph.message import add_messages",
+  "from langgraph.types import Overwrite",
+].join("; ");
+
+export function deepAgentsDependenciesAvailable(
+  python = process.env.PYTHON ?? "python3",
+) {
+  const result = spawnSync(python, ["-c", DEEP_AGENTS_DEPENDENCY_PROBE], {
+    stdio: "ignore",
+    windowsHide: true,
+  });
+  return result.error === undefined && result.status === 0;
+}
 
 /**
  * Discover every trajectory for a source, respecting Trajectory's opaque
@@ -97,13 +114,33 @@ export async function streamSource(
   limit,
   known,
   emit,
-  dependencies = {},
+  dependencies = /** @type {{
+    deepAgentsDependenciesAvailable?: () => boolean | Promise<boolean>;
+    discover?: typeof discoverSource;
+    normalize?: typeof normalizeListing;
+  }} */ ({}),
 ) {
   if (!SUPPORTED_SOURCES.includes(source)) {
     throw new Error(`Unsupported trajectory source: ${source}`);
   }
 
   const syncedAt = new Date().toISOString();
+  if (source === "deepagents") {
+    const dependenciesAvailable =
+      dependencies.deepAgentsDependenciesAvailable ??
+      deepAgentsDependenciesAvailable;
+    if (!(await dependenciesAvailable())) {
+      const footer = {
+        kind: "complete",
+        source,
+        syncedAt,
+        complete: true,
+      };
+      await emit(footer);
+      return footer;
+    }
+  }
+
   let listings;
   try {
     listings = await (dependencies.discover ?? discoverSource)(source, limit);

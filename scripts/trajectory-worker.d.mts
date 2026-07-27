@@ -2,6 +2,8 @@ import type { TrajectoryListing } from "../src/types";
 
 export const SUPPORTED_SOURCES: string[];
 
+export function deepAgentsDependenciesAvailable(python?: string): boolean;
+
 export function normalizeListing(
   source: string,
   listing: TrajectoryListing,
@@ -27,6 +29,7 @@ export function streamSource(
   known: Map<string, string>,
   emit: (event: Record<string, unknown>) => Promise<void>,
   dependencies?: {
+    deepAgentsDependenciesAvailable?: () => boolean | Promise<boolean>;
     discover?: (
       source: string,
       limit: number | undefined,

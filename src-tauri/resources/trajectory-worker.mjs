@@ -2649,6 +2649,7 @@ function isPartialTranscript(input) {
 }
 
 // scripts/trajectory-worker.mjs
+import { spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import {
   createWriteStream,
@@ -2677,6 +2678,19 @@ var FILE_SOURCES = /* @__PURE__ */ new Set([
   "pi"
 ]);
 var NORMALIZER_CACHE_VERSION = 3;
+var DEEP_AGENTS_DEPENDENCY_PROBE = [
+  "from langchain_core.messages import AIMessage, HumanMessage, ToolMessage",
+  "from langgraph.checkpoint.sqlite import SqliteSaver",
+  "from langgraph.graph.message import add_messages",
+  "from langgraph.types import Overwrite"
+].join("; ");
+function deepAgentsDependenciesAvailable(python = process.env.PYTHON ?? "python3") {
+  const result = spawnSync(python, ["-c", DEEP_AGENTS_DEPENDENCY_PROBE], {
+    stdio: "ignore",
+    windowsHide: true
+  });
+  return result.error === void 0 && result.status === 0;
+}
 async function discoverSource(source, limit) {
   const items = [];
   let cursor;
@@ -2725,11 +2739,31 @@ async function syncSource(source, limit) {
     ...footer.error ? { error: footer.error } : {}
   };
 }
-async function streamSource(source, limit, known, emit, dependencies = {}) {
+async function streamSource(source, limit, known, emit, dependencies = (
+  /** @type {{
+    deepAgentsDependenciesAvailable?: () => boolean | Promise<boolean>;
+    discover?: typeof discoverSource;
+    normalize?: typeof normalizeListing;
+  }} */
+  {}
+)) {
   if (!SUPPORTED_SOURCES.includes(source)) {
     throw new Error(`Unsupported trajectory source: ${source}`);
   }
   const syncedAt = (/* @__PURE__ */ new Date()).toISOString();
+  if (source === "deepagents") {
+    const dependenciesAvailable = dependencies.deepAgentsDependenciesAvailable ?? deepAgentsDependenciesAvailable;
+    if (!await dependenciesAvailable()) {
+      const footer2 = {
+        kind: "complete",
+        source,
+        syncedAt,
+        complete: true
+      };
+      await emit(footer2);
+      return footer2;
+    }
+  }
   let listings;
   try {
     listings = await (dependencies.discover ?? discoverSource)(source, limit);
@@ -3035,6 +3069,7 @@ if (isMain) {
 export {
   SUPPORTED_SOURCES,
   assembleOpenHandsEvents,
+  deepAgentsDependenciesAvailable,
   deriveTitle,
   discoverSource,
   exportHermesSession,
