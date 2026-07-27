@@ -314,6 +314,7 @@ test("search uses backend results without replacing the saved selection", async 
     const paletteInput = await testing.screen.findByRole("textbox", {
       name: "Search sessions and actions",
     });
+    assert.ok(testing.screen.getByRole("button", { name: /New Window/ }));
     assert.ok(
       testing.screen.getByRole("button", { name: /Refresh every agent/ }),
     );

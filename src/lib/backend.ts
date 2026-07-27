@@ -30,6 +30,14 @@ const emptyState = (): LibraryState => ({
 });
 
 export const backend = {
+  async openMainWindow(): Promise<void> {
+    if (!inTauri) {
+      window.open(window.location.href, "_blank", "noopener");
+      return;
+    }
+    return invoke<void>("open_main_window");
+  },
+
   async loadLibrary(): Promise<LibraryState> {
     if (demoMode) {
       return demoWelcome ? emptyState() : structuredClone(demoLibrary);

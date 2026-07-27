@@ -7,10 +7,14 @@ use std::{
     io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tauri::{AppHandle, Manager, State};
+use tauri::{
+    AppHandle, Manager, State, WebviewWindowBuilder,
+    menu::{Menu, MenuItemBuilder, MenuItemKind, PredefinedMenuItem, Submenu},
+};
 
 const SOURCE_IDS: [&str; 8] = [
     "claude-code",
@@ -25,6 +29,8 @@ const SOURCE_IDS: [&str; 8] = [
 const WORKER_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const WORKER_STDERR_LIMIT: usize = 64 * 1024;
 const ORIGINAL_TRAJECTORY_BYTE_LIMIT: usize = 4 * 1024 * 1024;
+const NEW_WINDOW_MENU_ID: &str = "new-window";
+static NEXT_WINDOW_ID: AtomicU64 = AtomicU64::new(1);
 // Keep this aligned with trajectory-worker.mjs so migrated entries and worker
 // listings share one invalidation boundary.
 const NORMALIZER_CACHE_VERSION: u8 = 4;
@@ -39,6 +45,8 @@ enum AppError {
     Json(#[from] serde_json::Error),
     #[error("Could not query the trajectory library: {0}")]
     Sqlite(#[from] rusqlite::Error),
+    #[error("Could not open a new Trajectories window: {0}")]
+    Window(#[from] tauri::Error),
 }
 
 impl Serialize for AppError {
@@ -1376,9 +1384,64 @@ fn node_version_supported(version: &str) -> bool {
     major > 22 || (major == 22 && minor >= 5)
 }
 
+fn create_main_window(app: &AppHandle) -> Result<(), AppError> {
+    let mut config = app
+        .config()
+        .app
+        .windows
+        .first()
+        .cloned()
+        .ok_or_else(|| AppError::Message("The main window is not configured".into()))?;
+    loop {
+        let id = NEXT_WINDOW_ID.fetch_add(1, Ordering::Relaxed);
+        let label = format!("main-{id}");
+        if app.get_webview_window(&label).is_none() {
+            config.label = label;
+            break;
+        }
+    }
+    WebviewWindowBuilder::from_config(app, &config)?.build()?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn open_main_window(app: AppHandle) -> Result<(), AppError> {
+    create_main_window(&app)
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .menu(|app| {
+            let menu = Menu::default(app)?;
+            let new_window = MenuItemBuilder::with_id(NEW_WINDOW_MENU_ID, "New Window")
+                .accelerator("CmdOrCtrl+N")
+                .build(app)?;
+            let separator = PredefinedMenuItem::separator(app)?;
+            let mut added_to_file_menu = false;
+            for item in menu.items()? {
+                if let MenuItemKind::Submenu(submenu) = item
+                    && submenu.text()? == "File"
+                {
+                    submenu.prepend(&separator)?;
+                    submenu.prepend(&new_window)?;
+                    added_to_file_menu = true;
+                    break;
+                }
+            }
+            if !added_to_file_menu {
+                let file = Submenu::with_items(app, "File", true, &[&new_window])?;
+                menu.insert(&file, 0)?;
+            }
+            Ok(menu)
+        })
+        .on_menu_event(|app, event| {
+            if event.id() == NEW_WINDOW_MENU_ID
+                && let Err(error) = create_main_window(app)
+            {
+                eprintln!("{error}");
+            }
+        })
         .setup(|app| {
             let directory = app.path().app_data_dir()?;
             let store = LibraryStore::open(
@@ -1395,7 +1458,8 @@ pub fn run() {
             load_original_trajectory,
             original_trajectory_available,
             search_trajectories,
-            sync_source
+            sync_source,
+            open_main_window
         ])
         .run(tauri::generate_context!())
         .expect("error while running Trajectories");

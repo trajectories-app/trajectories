@@ -857,6 +857,12 @@ export default function App() {
   const paletteActions: PaletteAction[] = (() => {
     const actions: PaletteAction[] = [
       {
+        id: "new-window",
+        label: "New Window",
+        hint: "⌘N",
+        run: () => void backend.openMainWindow(),
+      },
+      {
         id: "refresh-source",
         label: `Refresh ${sourceInfo.label}`,
         run: () => void syncOne(source),
@@ -1468,10 +1474,7 @@ export default function App() {
                                   : null,
                                 formatDuration(stats.durationMs),
                                 selectedModel ? (
-                                  <span
-                                    className="stat-model"
-                                    title={selectedSummary.model}
-                                  >
+                                  <span title={selectedSummary.model}>
                                     {selectedModel}
                                   </span>
                                 ) : null,

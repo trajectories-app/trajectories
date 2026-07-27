@@ -742,12 +742,12 @@ button:disabled {
   min-width: 0;
   align-items: baseline;
   gap: 8px;
-  color: var(--muted);
+  color: var(--subtle);
   font-size: var(--meta-line-font-size);
 }
 
 .session-row.selected .session-row-meta {
-  color: color-mix(in srgb, var(--selection-strong-fg) 76%, transparent);
+  color: color-mix(in srgb, var(--selection-strong-fg) 68%, transparent);
 }
 
 .session-row-facts {
@@ -1003,16 +1003,6 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.stat-model {
-  padding: 0 5px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--hover);
-  color: var(--soft);
-  font-size: 10.5px;
-  line-height: 1.5;
 }
 
 .trajectory-find {
