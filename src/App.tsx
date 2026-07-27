@@ -1,28 +1,18 @@
 import {
-  Bot,
-  Braces,
   Check,
   ChevronLeft,
   ChevronRight,
   Copy,
-  Feather,
-  Hand,
-  Layers3,
   LineSquiggle,
   Moon,
-  Orbit,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
-  Pi,
   RefreshCw,
   Search,
-  Shell,
-  Sparkles,
   Sun,
   X,
-  type LucideIcon,
 } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -38,6 +28,7 @@ import { TrajectoryRenderer } from "@trajectories/renderer";
 import { TrajectoryFind } from "./TrajectoryFind";
 import { backend } from "./lib/backend";
 import { SOURCES, sourceDefinition } from "./lib/sources";
+import { SourceIcon } from "./lib/sourceIcons";
 import type {
   LibraryState,
   SourceLibrary,
@@ -45,17 +36,6 @@ import type {
   TrajectorySummary,
   TrajectorySource,
 } from "./types";
-
-const SOURCE_ICONS: Record<TrajectorySource, LucideIcon> = {
-  "claude-code": Sparkles,
-  codex: Braces,
-  "letta-code": Orbit,
-  deepagents: Layers3,
-  hermes: Feather,
-  openclaw: Shell,
-  openhands: Hand,
-  pi: Pi,
-};
 
 type Theme = "dark" | "light";
 type CopyStatus = "idle" | "copied" | "error";
@@ -131,17 +111,6 @@ function trajectoryTitle(trajectory: TrajectorySummary) {
     return "Empty trajectory";
   }
   return trajectory.title || trajectory.id;
-}
-
-function SourceIcon({
-  source,
-  size = 16,
-}: {
-  source: TrajectorySource;
-  size?: number;
-}) {
-  const Icon = SOURCE_ICONS[source] ?? Bot;
-  return <Icon size={size} strokeWidth={1.8} />;
 }
 
 function Spinner({ size = 15 }: { size?: number }) {
