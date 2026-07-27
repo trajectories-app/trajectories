@@ -182,6 +182,32 @@ test("search uses backend results without replacing the saved selection", async 
   try {
     await testing.screen.findByRole("heading", { name: first.title });
     assert.equal(loaded[0], first.id);
+    assert.equal(testing.screen.queryByText("Trajectories"), null);
+    const titlebarButtons = Array.from(
+      dom.window.document.querySelectorAll(".titlebar-left button"),
+    );
+    assert.deepEqual(
+      titlebarButtons.slice(0, 3).map((button) => button.getAttribute("aria-label")),
+      ["Open Trajectories welcome", "Hide sources", "Hide sessions"],
+    );
+    testing.fireEvent.click(titlebarButtons[0]);
+    await testing.screen.findByRole("heading", {
+      name: "Welcome to Trajectories",
+    });
+    assert.ok(dom.window.document.querySelector(".app-shell.showing-welcome"));
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", {
+        name: "Return to the trajectories library",
+      }),
+    );
+    await testing.waitFor(() =>
+      assert.equal(
+        testing.screen.queryByRole("heading", {
+          name: "Welcome to Trajectories",
+        }),
+        null,
+      ),
+    );
     assert.equal(testing.screen.queryByRole("listbox"), null);
     assert.ok(testing.screen.getByRole("list", { name: "Sessions" }));
     assert.ok(

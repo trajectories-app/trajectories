@@ -923,11 +923,13 @@ export default function App() {
     (item) => item.label,
   );
 
+  const showingWelcome = welcomeVisible && !fatalError;
   const appClass = [
     "app-shell",
     `theme-${theme}`,
     sourcesVisible ? "" : "sources-collapsed",
     sessionsVisible ? "" : "sessions-collapsed",
+    showingWelcome ? "showing-welcome" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -941,6 +943,27 @@ export default function App() {
             aria-hidden="true"
             data-tauri-drag-region
           />
+          <button
+            className={`icon-button trajectories-button ${
+              showingWelcome ? "toggled" : ""
+            }`}
+            aria-label={
+              showingWelcome
+                ? "Return to the trajectories library"
+                : "Open Trajectories welcome"
+            }
+            aria-pressed={showingWelcome}
+            title={
+              showingWelcome
+                ? "Return to the library"
+                : "Open Trajectories welcome"
+            }
+            onClick={() =>
+              showingWelcome ? dismissWelcome() : setWelcomeVisible(true)
+            }
+          >
+            <LineSquiggle size={17} />
+          </button>
           <button
             className="icon-button"
             aria-label={sourcesVisible ? "Hide sources" : "Show sources"}
@@ -966,12 +989,7 @@ export default function App() {
             )}
           </button>
         </div>
-        <div className="titlebar-center" data-tauri-drag-region>
-          <span className="app-mark" aria-hidden="true">
-            <LineSquiggle size={13} />
-          </span>
-          <span className="wordmark">Trajectories</span>
-        </div>
+        <div className="titlebar-center" data-tauri-drag-region />
         <div className="titlebar-right">
           <button
             className={`icon-button ${inspectorOpen ? "toggled" : ""}`}
@@ -1576,7 +1594,7 @@ export default function App() {
           )}
         </section>
       </main>
-      {welcomeVisible && !fatalError ? (
+      {showingWelcome ? (
         <Welcome library={library} syncing={syncing} onDone={dismissWelcome} />
       ) : null}
       <CommandPalette

@@ -4,7 +4,7 @@ import { SourceIcon } from "./lib/sourceIcons";
 import type { LibraryState, TrajectorySource } from "./types";
 
 /**
- * The first-launch scan screen: names what the app is about to do, shows
+ * The welcome page: names what the app is about to do, shows
  * each agent's sessions arriving live, and lets the user start browsing
  * while the rest of the library imports in the background.
  */
@@ -21,12 +21,12 @@ export function Welcome({
     (item) => (library?.sources[item.id]?.trajectories.length ?? 0) > 0,
   );
   return (
-    <div className="welcome-overlay" role="dialog" aria-label="Welcome">
+    <main className="welcome-page" aria-labelledby="welcome-title">
       <div className="welcome-card">
         <span className="welcome-mark" aria-hidden="true">
           <LineSquiggle size={26} />
         </span>
-        <h2>Welcome to Trajectories</h2>
+        <h2 id="welcome-title">Welcome to Trajectories</h2>
         <p>
           Your coding agents keep a record of every session on this Mac.
           Trajectories gathers them into one library. Nothing is uploaded or
@@ -84,6 +84,6 @@ export function Welcome({
           You can browse while the rest imports.
         </span>
       </div>
-    </div>
+    </main>
   );
 }
