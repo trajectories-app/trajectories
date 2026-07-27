@@ -222,6 +222,26 @@ test("search uses backend results without replacing the saved selection", async 
   try {
     await testing.screen.findByRole("heading", { name: first.title });
     assert.equal(loaded[0], first.id);
+    const allSessions = testing.screen.getByRole("button", { name: /^All/ });
+    assert.equal(
+      dom.window.document.querySelector(".source-select"),
+      allSessions,
+    );
+    testing.fireEvent.click(allSessions);
+    await testing.screen.findByRole("heading", { name: "All" });
+    assert.ok(
+      testing.screen.getByRole("button", { name: /^First trajectory/ }),
+    );
+    assert.ok(
+      testing.screen.getByRole("button", { name: /^Codex trajectory/ }),
+    );
+    assert.ok(
+      testing.screen.getByRole("button", { name: "Refresh All sessions" }),
+    );
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: /^Claude Code/ }),
+    );
+    await testing.screen.findByRole("heading", { name: first.title });
     assert.equal(testing.screen.queryByText("Trajectories"), null);
     const titlebarButtons = Array.from(
       dom.window.document.querySelectorAll(".titlebar-left button"),
@@ -462,9 +482,13 @@ test("search uses backend results without replacing the saved selection", async 
 
     const primarySourceTabs =
       dom.window.document.querySelector(".source-tabs");
-    assert.match(
-      primarySourceTabs?.querySelector(".source-select")?.textContent ?? "",
-      /^Starred/,
+    assert.deepEqual(
+      Array.from(
+        primarySourceTabs?.querySelectorAll(".source-select") ?? [],
+      )
+        .slice(0, 2)
+        .map((button) => button.textContent?.match(/^[A-Za-z]+/)?.[0]),
+      ["All", "Starred"],
     );
     testing.fireEvent.click(
       testing.screen.getByRole("button", { name: /^Starred/ }),

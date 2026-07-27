@@ -5,6 +5,7 @@ import {
   Copy,
   Info,
   LineSquiggle,
+  List,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -67,7 +68,8 @@ import type {
 
 type Theme = "dark" | "light";
 type CopyStatus = "idle" | "copied" | "error";
-type SourceView = TrajectorySource | "starred";
+type SourceView = TrajectorySource | "all" | "starred";
+type ViewMode = "source" | "all" | "starred";
 const THEME_KEY = "trajectories.theme";
 const INSPECTOR_KEY = "trajectories.inspector";
 const WELCOME_KEY = "trajectories.welcomed";
@@ -85,6 +87,13 @@ const COMPACT_LAYOUT_BREAKPOINT = 980;
 const CONTENT_PANE_MIN_WIDTH = 380;
 const COMPACT_CONTENT_PANE_MIN_WIDTH = 340;
 const PANE_RESIZE_STEP = 12;
+const ALL_SOURCE = {
+  id: "all",
+  label: "All",
+  shortLabel: "All",
+  description: "Sessions from every coding agent",
+  accent: "#8fa9a0",
+} as const;
 const STARRED_SOURCE = {
   id: "starred",
   label: "Starred",
@@ -364,7 +373,11 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [sourcesVisible, setSourcesVisible] = useState(true);
   const [sessionsVisible, setSessionsVisible] = useState(true);
-  const [showingStarred, setShowingStarred] = useState(false);
+  const [viewMode, setViewMode] = useState<ViewMode>("source");
+  const showingAll = viewMode === "all";
+  const showingStarred = viewMode === "starred";
+  const showingAggregate = viewMode !== "source";
+  const [selectedAllKey, setSelectedAllKey] = useState<string>();
   const [selectedStarredKey, setSelectedStarredKey] = useState<string>();
   const [starred, setStarred] = useState<StarredTrajectoryRef[]>(
     loadStarredTrajectories,
@@ -607,16 +620,21 @@ export default function App() {
     () => new Set(starred.map(trajectoryRefKey)),
     [starred],
   );
-  const starredTrajectories = useMemo(() => {
+  const allTrajectories = useMemo(() => {
     if (!library) return [];
     return SOURCES.flatMap(
       (item) => library.sources[item.id]?.trajectories ?? [],
-    )
-      .filter((trajectory) => starredKeys.has(trajectoryRefKey(trajectory)))
-      .sort((left, right) =>
-        (right.updatedAt ?? "").localeCompare(left.updatedAt ?? ""),
-      );
-  }, [library, starredKeys]);
+    ).sort((left, right) =>
+      (right.updatedAt ?? "").localeCompare(left.updatedAt ?? ""),
+    );
+  }, [library]);
+  const starredTrajectories = useMemo(
+    () =>
+      allTrajectories.filter((trajectory) =>
+        starredKeys.has(trajectoryRefKey(trajectory)),
+      ),
+    [allTrajectories, starredKeys],
+  );
   const visibleSources = useMemo(
     () =>
       SOURCES.filter((item) => {
@@ -625,18 +643,25 @@ export default function App() {
       }),
     [library, showUnusedAgents],
   );
-  const viewKey: SourceView = showingStarred ? "starred" : source;
+  const viewKey: SourceView = showingAll
+    ? "all"
+    : showingStarred
+      ? "starred"
+      : source;
   const visibleSourceViews = useMemo<SourceView[]>(
     () => [
+      "all",
       ...(starredTrajectories.length ? (["starred"] as const) : []),
       ...visibleSources.map((item) => item.id),
     ],
     [starredTrajectories.length, visibleSources],
   );
   const sourceLibrary = library?.sources[source];
-  const trajectories = showingStarred
-    ? starredTrajectories
-    : (sourceLibrary?.trajectories ?? []);
+  const trajectories = showingAll
+    ? allTrajectories
+    : showingStarred
+      ? starredTrajectories
+      : (sourceLibrary?.trajectories ?? []);
   const parsedQuery = useMemo(() => parseSessionQuery(query), [query]);
   const normalizedText = parsedQuery.text.toLowerCase();
   const queryActive = query.trim().length > 0;
@@ -670,19 +695,23 @@ export default function App() {
         Number(starredKeys.has(trajectoryRefKey(left))),
     );
   }, [matching, showingStarred, showEmpties, starredKeys]);
-  const selectedKey = showingStarred
-    ? selectedStarredKey
-    : selectedIds[source];
+  const selectedKey = showingAll
+    ? selectedAllKey
+    : showingStarred
+      ? selectedStarredKey
+      : selectedIds[source];
   const selectedSummary =
     filtered.find((trajectory) =>
-      showingStarred
+      showingAggregate
         ? trajectoryRefKey(trajectory) === selectedKey
         : trajectory.id === selectedKey,
     ) ??
     filtered[0];
-  const sourceInfo = showingStarred
-    ? STARRED_SOURCE
-    : sourceDefinition(source);
+  const sourceInfo = showingAll
+    ? ALL_SOURCE
+    : showingStarred
+      ? STARRED_SOURCE
+      : sourceDefinition(source);
   const selectedSourceInfo = selectedSummary
     ? sourceDefinition(selectedSummary.source)
     : sourceDefinition(source);
@@ -719,9 +748,11 @@ export default function App() {
     setSearchPending(true);
     setSearchError(null);
     const timer = window.setTimeout(() => {
-      const searchedSources = showingStarred
-        ? [...new Set(starredTrajectories.map((item) => item.source))]
-        : [source];
+      const searchedSources = showingAll
+        ? SOURCES.map((item) => item.id)
+        : showingStarred
+          ? [...new Set(starredTrajectories.map((item) => item.source))]
+          : [source];
       void Promise.all(
         searchedSources.map(async (searchedSource) => ({
           source: searchedSource,
@@ -757,7 +788,9 @@ export default function App() {
       window.clearTimeout(timer);
     };
   }, [
+    allTrajectories,
     normalizedText,
+    showingAll,
     showingStarred,
     source,
     sourceLibrary?.syncedAt,
@@ -844,16 +877,25 @@ export default function App() {
   useEffect(() => {
     if (showingStarred) {
       if (starredTrajectories.length) return;
-      setShowingStarred(false);
+      setViewMode("source");
       return;
     }
+    if (showingAll) return;
     if (visibleSources.some((item) => item.id === source)) return;
     const firstVisible = visibleSources[0];
     if (firstVisible) {
       setSource(firstVisible.id);
       setSessionsVisible(true);
+    } else {
+      setViewMode("all");
     }
-  }, [showingStarred, source, starredTrajectories.length, visibleSources]);
+  }, [
+    showingAll,
+    showingStarred,
+    source,
+    starredTrajectories.length,
+    visibleSources,
+  ]);
 
   useEffect(() => {
     const cycleSource = (event: KeyboardEvent) => {
@@ -875,10 +917,10 @@ export default function App() {
         visibleSourceViews.length;
       const nextView = visibleSourceViews[nextIndex];
       if (nextView) {
-        if (nextView === "starred") {
-          setShowingStarred(true);
+        if (nextView === "all" || nextView === "starred") {
+          setViewMode(nextView);
         } else {
-          setShowingStarred(false);
+          setViewMode("source");
           setSource(nextView);
         }
         setSessionsVisible(true);
@@ -1099,13 +1141,19 @@ export default function App() {
   }, [library, smartLists]);
 
   const selectSource = (next: TrajectorySource) => {
-    setShowingStarred(false);
+    setViewMode("source");
     setSource(next);
     setSessionsVisible(true);
   };
 
+  const selectAll = () => {
+    setViewMode("all");
+    setQuery("");
+    setSessionsVisible(true);
+  };
+
   const selectStarred = () => {
-    setShowingStarred(true);
+    setViewMode("starred");
     setQuery("");
     setSessionsVisible(true);
   };
@@ -1117,7 +1165,9 @@ export default function App() {
     ) {
       skipNextSessionAutoScroll.current = true;
     }
-    if (showingStarred) {
+    if (showingAll) {
+      setSelectedAllKey(trajectoryRefKey(trajectory));
+    } else if (showingStarred) {
       setSelectedStarredKey(trajectoryRefKey(trajectory));
     } else {
       setSelectedIds((current) => ({
@@ -1217,13 +1267,13 @@ export default function App() {
   };
 
   const currentSearchSaved =
-    !showingStarred &&
+    !showingAggregate &&
     smartLists.some(
       (list) => list.source === source && list.query === query.trim(),
     );
   const saveCurrentSearch = () => {
     const trimmed = query.trim();
-    if (showingStarred || !trimmed || currentSearchSaved) return;
+    if (showingAggregate || !trimmed || currentSearchSaved) return;
     const next = [
       ...smartLists,
       {
@@ -1242,8 +1292,8 @@ export default function App() {
     saveSmartLists(next);
   };
   const openSmartList = (list: SmartList) => {
-    setShowingStarred(false);
-    if (!showingStarred && list.source === source) {
+    setViewMode("source");
+    if (!showingAggregate && list.source === source) {
       setQuery(list.query);
     } else {
       // Applied by the source-change effect that otherwise clears the query.
@@ -1252,7 +1302,7 @@ export default function App() {
     }
     setSessionsVisible(true);
   };
-  const activeSmartList = showingStarred
+  const activeSmartList = showingAggregate
     ? undefined
     : smartLists.find(
         (list) =>
@@ -1296,7 +1346,7 @@ export default function App() {
         run: () => void backend.openMainWindow(),
       },
     ];
-    if (!showingStarred) {
+    if (!showingAggregate) {
       actions.push({
         id: "refresh-source",
         label: `Refresh ${sourceInfo.label}`,
@@ -1521,6 +1571,26 @@ export default function App() {
               </button>
             </div>
             <div className="source-tabs">
+              <div
+                className={`source-tab ${showingAll ? "selected" : ""}`}
+                style={
+                  { "--source-accent": ALL_SOURCE.accent } as CSSProperties
+                }
+              >
+                <button
+                  className="source-select"
+                  aria-current={showingAll ? "page" : undefined}
+                  onClick={selectAll}
+                >
+                  <span className="source-mark" data-source="all">
+                    <List size={16} />
+                  </span>
+                  <span className="source-name">All</span>
+                  <span className="source-count">
+                    {allTrajectories.length.toLocaleString()}
+                  </span>
+                </button>
+              </div>
               {starredTrajectories.length ? (
                 <div
                   className={`source-tab ${
@@ -1548,7 +1618,7 @@ export default function App() {
               {visibleSources.map((item) => {
                 const current = library?.sources[item.id];
                 const active =
-                  !showingStarred &&
+                  !showingAggregate &&
                   item.id === source &&
                   !activeSmartList;
                 const isSyncing = syncing.has(item.id);
@@ -1601,7 +1671,7 @@ export default function App() {
                 <div className="source-tabs smart-lists">
                   {smartLists.map((list) => {
                     const active =
-                      !showingStarred &&
+                      !showingAggregate &&
                       list.source === source &&
                       list.query === query.trim();
                     const count = smartListCounts[list.id];
@@ -1685,7 +1755,7 @@ export default function App() {
               <h1>{sourceInfo.label}</h1>
               {!showingStarred ? (
                 <div className="source-sync-controls">
-                  {sourceLibrary?.syncedAt ? (
+                  {!showingAll && sourceLibrary?.syncedAt ? (
                     <time
                       className="source-sync-state"
                       dateTime={sourceLibrary.syncedAt}
@@ -1705,8 +1775,13 @@ export default function App() {
                     className="header-action header-icon-action"
                     aria-label={`Refresh ${sourceInfo.label} sessions`}
                     title={`Refresh ${sourceInfo.label} sessions`}
-                    disabled={globalSync || syncing.has(source)}
-                    onClick={() => void syncOne(source)}
+                    disabled={
+                      globalSync ||
+                      (showingAll ? syncing.size > 0 : syncing.has(source))
+                    }
+                    onClick={() =>
+                      void (showingAll ? syncAll() : syncOne(source))
+                    }
                   >
                     <RefreshCw size={13} />
                   </button>
@@ -1721,21 +1796,25 @@ export default function App() {
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={
-                  showingStarred
-                    ? `Search ${starredTrajectories.length.toLocaleString()} starred ${
-                        starredTrajectories.length === 1
-                          ? "session"
-                          : "sessions"
+                  showingAll
+                    ? `Search ${allTrajectories.length.toLocaleString()} ${
+                        allTrajectories.length === 1 ? "session" : "sessions"
                       }`
-                    : sourceLibrary
-                      ? `Search ${sourceLibrary.trajectories.length.toLocaleString()}${
-                          sourceLibrary.complete ? "" : " cached"
-                        } ${
-                          sourceLibrary.trajectories.length === 1
+                    : showingStarred
+                      ? `Search ${starredTrajectories.length.toLocaleString()} starred ${
+                          starredTrajectories.length === 1
                             ? "session"
                             : "sessions"
                         }`
-                      : "Search sessions"
+                      : sourceLibrary
+                        ? `Search ${sourceLibrary.trajectories.length.toLocaleString()}${
+                            sourceLibrary.complete ? "" : " cached"
+                          } ${
+                            sourceLibrary.trajectories.length === 1
+                              ? "session"
+                              : "sessions"
+                          }`
+                        : "Search sessions"
                 }
                 aria-label="Search sessions"
                 title="Search sessions (⌘⇧F) — try model: or project:"
@@ -1758,7 +1837,7 @@ export default function App() {
                   {trajectories.length.toLocaleString()} session
                   {trajectories.length === 1 ? "" : "s"}
                 </span>
-                {!showingStarred && !currentSearchSaved ? (
+                {!showingAggregate && !currentSearchSaved ? (
                   <button
                     type="button"
                     className="filter-save"
@@ -1768,7 +1847,7 @@ export default function App() {
                     <Star size={11} />
                     Save search
                   </button>
-                ) : !showingStarred ? (
+                ) : !showingAggregate ? (
                   <span className="filter-saved">Saved</span>
                 ) : null}
               </div>
@@ -1782,7 +1861,7 @@ export default function App() {
               </div>
             ) : null}
 
-            {!showingStarred && sourceLibrary?.error ? (
+            {!showingAggregate && sourceLibrary?.error ? (
               <div className="source-error-banner" role="alert">
                 <span>{sourceLibrary.error}</span>
                 <button
@@ -1803,7 +1882,7 @@ export default function App() {
             aria-busy={
               searchPending ||
               (!library && fatalError === null) ||
-              (!showingStarred && syncing.has(source))
+              (!showingAggregate && syncing.has(source))
             }
           >
             {fatalError ? (
@@ -1818,7 +1897,7 @@ export default function App() {
                 </button>
               </div>
             ) : !library ||
-              (!showingStarred && syncing.has(source) && !sourceLibrary) ? (
+              (!showingAggregate && syncing.has(source) && !sourceLibrary) ? (
               <div className="pane-empty">
                 <Spinner size={18} />
                 <strong>Finding local sessions…</strong>
@@ -1885,7 +1964,7 @@ export default function App() {
                             <span className="session-row-facts">
                               <DotSeparated>
                                 {[
-                                  showingStarred
+                                  showingAggregate
                                     ? sourceDefinition(trajectory.source).label
                                     : null,
                                   project,
@@ -1933,16 +2012,22 @@ export default function App() {
                   <Search size={20} />
                 ) : showingStarred ? (
                   <Star size={22} />
+                ) : showingAll ? (
+                  <List size={22} />
                 ) : (
                   <SourceIcon source={source} size={22} />
                 )}
                 <strong>
-                  {queryActive ? "No matching sessions" : `No ${sourceInfo.label} sessions`}
+                  {queryActive
+                    ? "No matching sessions"
+                    : `No ${sourceInfo.label} sessions`}
                 </strong>
                 <span>
                   {queryActive
                     ? "Try a title, path, model, message, or tool name — or model: and project: filters."
-                    : `Sessions from ${sourceInfo.label} will appear here.`}
+                    : showingAll
+                      ? "Sessions from every coding agent will appear here."
+                      : `Sessions from ${sourceInfo.label} will appear here.`}
                 </span>
               </div>
             )}
@@ -2169,12 +2254,12 @@ export default function App() {
         onOpenSession={(session) => {
           // An active search filter could hide the chosen session, which
           // would silently select the first visible row instead.
-          if (!showingStarred && session.source === source) {
+          if (!showingAggregate && session.source === source) {
             setQuery("");
           } else {
             setSource(session.source);
           }
-          setShowingStarred(false);
+          setViewMode("source");
           setSessionsVisible(true);
           setSelectedIds((current) => ({
             ...current,
