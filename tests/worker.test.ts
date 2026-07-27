@@ -170,6 +170,28 @@ test("assembles nested OpenHands JSON and JSONL events in timestamp order", () =
   }
 });
 
+test("keeps OpenHands events that use numeric ids", () => {
+  const root = mkdtempSync(join(tmpdir(), "trajectories-openhands-ids-"));
+  writeFileSync(
+    join(root, "events.json"),
+    JSON.stringify([
+      { id: 0, timestamp: "2026-07-27T00:00:01.000Z", kind: "MessageEvent" },
+      { id: 1, timestamp: "2026-07-27T00:00:02.000Z", kind: "MessageEvent" },
+      { id: "1", timestamp: "2026-07-27T00:00:02.000Z", kind: "MessageEvent" },
+      { timestamp: "2026-07-27T00:00:03.000Z", kind: "MessageEvent" },
+    ]),
+  );
+
+  try {
+    assert.deepEqual(
+      assembleOpenHandsEvents(root).map((event) => event.id),
+      [0, 1],
+    );
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+});
+
 test("exports and normalizes Hermes SQLite session metadata", async () => {
   const root = mkdtempSync(join(tmpdir(), "trajectories-hermes-"));
   const path = join(root, "state.db");
@@ -334,6 +356,8 @@ test("skips Deep Agents discovery when Python dependencies are unavailable", asy
   assert.equal(discoveryCalls, 0);
   assert.equal(normalizationCalls, 0);
   assert.deepEqual(events, [footer]);
-  assert.equal(footer.complete, true);
+  // The footer must stay incomplete so cached Deep Agents sessions survive a
+  // launch where the Python dependencies are missing.
+  assert.equal(footer.complete, false);
   assert.equal(footer.error, undefined);
 });

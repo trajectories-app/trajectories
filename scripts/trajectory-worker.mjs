@@ -130,11 +130,13 @@ export async function streamSource(
       dependencies.deepAgentsDependenciesAvailable ??
       deepAgentsDependenciesAvailable;
     if (!(await dependenciesAvailable())) {
+      // Nothing was listed, so the refresh must stay incomplete: a complete
+      // footer with no listings would delete previously cached sessions.
       const footer = {
         kind: "complete",
         source,
         syncedAt,
-        complete: true,
+        complete: false,
       };
       await emit(footer);
       return footer;
@@ -299,7 +301,13 @@ export function assembleOpenHandsEvents(directory) {
   return events
     .filter((event) => {
       if (!event || typeof event !== "object") return false;
-      const id = typeof event.id === "string" ? event.id : undefined;
+      // Older OpenHands stores number event ids while newer ones use strings.
+      const id =
+        typeof event.id === "string"
+          ? event.id
+          : typeof event.id === "number"
+            ? String(event.id)
+            : undefined;
       if (!id || seen.has(id)) return false;
       seen.add(id);
       return true;
