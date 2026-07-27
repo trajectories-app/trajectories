@@ -157,39 +157,49 @@ function Metadata({
         }
       : undefined,
   ].filter((value) => value !== undefined);
+  const canToggle = values.length > 0 && onCollapsedChange !== undefined;
+  const statsContent = (
+    <>
+      <span>
+        <MessageSquare size={13} /> {stats.messages} messages
+      </span>
+      <span>
+        <Wrench size={13} /> {stats.toolCalls} tool calls
+      </span>
+      <span>
+        <Brain size={13} /> {stats.reasoningSteps} reasoning steps
+      </span>
+      {stats.startedAt ? (
+        <span>
+          <Clock3 size={13} /> {formatTimestamp(stats.startedAt)}
+        </span>
+      ) : null}
+      {canToggle ? (
+        <span className="trj-overview-chevron" aria-hidden="true">
+          {collapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+        </span>
+      ) : null}
+    </>
+  );
 
   return (
     <section className="trj-overview" aria-label="Trajectory metadata">
-      <div className="trj-stat-row">
-        <span>
-          <MessageSquare size={13} /> {stats.messages} messages
-        </span>
-        <span>
-          <Wrench size={13} /> {stats.toolCalls} tool calls
-        </span>
-        <span>
-          <Brain size={13} /> {stats.reasoningSteps} reasoning steps
-        </span>
-        {stats.startedAt ? (
-          <span>
-            <Clock3 size={13} /> {formatTimestamp(stats.startedAt)}
-          </span>
-        ) : null}
-        {values.length && onCollapsedChange ? (
-          <button
-            type="button"
-            className="trj-overview-toggle"
-            aria-label={
-              collapsed ? "Show trajectory metadata" : "Hide trajectory metadata"
-            }
-            aria-expanded={!collapsed}
-            title={collapsed ? "Show metadata" : "Hide metadata"}
-            onClick={() => onCollapsedChange?.(!collapsed)}
-          >
-            {collapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
-          </button>
-        ) : null}
-      </div>
+      {canToggle ? (
+        <button
+          type="button"
+          className="trj-stat-row is-toggle"
+          aria-label={
+            collapsed ? "Show trajectory metadata" : "Hide trajectory metadata"
+          }
+          aria-expanded={!collapsed}
+          title={collapsed ? "Show metadata" : "Hide metadata"}
+          onClick={() => onCollapsedChange(!collapsed)}
+        >
+          {statsContent}
+        </button>
+      ) : (
+        <div className="trj-stat-row">{statsContent}</div>
+      )}
       {values.length && !collapsed ? (
         <dl className="trj-metadata-grid">
           {values.map(({ icon: Icon, label, value }) => (
@@ -318,7 +328,7 @@ function TimelineItem({
             <Brain size={13} />
             <span className="trj-activity-title">Reasoning</span>
             <span className="trj-activity-meta">
-              {formatTimestamp(item.timestamp)}
+              {item.content.length.toLocaleString()} chars
             </span>
           </>
         }
@@ -493,7 +503,7 @@ export function TrajectoryRenderer({
         collapsed={metadataCollapsed}
         onCollapsedChange={onMetadataCollapsedChange}
       />
-      {trajectory.syncError ? (
+      {trajectory.syncError && timeline.length > 0 ? (
         <div className="trj-notice is-error">
           <AlertTriangle size={15} />
           <span>{trajectory.syncError}</span>

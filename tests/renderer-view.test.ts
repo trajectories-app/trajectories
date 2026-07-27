@@ -52,6 +52,10 @@ test("activity and raw disclosures start collapsed with deferred bodies", () => 
   );
 
   assert.match(markup, /<details class="trj-activity trj-reasoning">/);
+  assert.match(
+    markup,
+    /Reasoning<\/span><span class="trj-activity-meta">\d+ chars<\/span>/,
+  );
   assert.match(markup, /<details class="trj-activity trj-tool">/);
   assert.match(markup, /<details class="trj-diagnostics">/);
   assert.match(markup, /<details class="trj-raw">/);
@@ -80,6 +84,27 @@ test("available original trajectories remain unloaded until expanded", () => {
   assert.match(markup, /<details class="trj-raw trj-original">/);
   assert.doesNotMatch(markup, /deferred original/);
   assert.equal(loads, 0);
+});
+
+test("empty trajectories show only the empty-records placeholder", () => {
+  const markup = renderToStaticMarkup(
+    createElement(TrajectoryRenderer, {
+      trajectory: {
+        id: "empty-session",
+        source: "claude-code",
+        records: [{ role: "meta", source: "claude-code" }],
+        diagnostics: [],
+        syncError:
+          "Transcript did not contain any normalizable assistant records.",
+      },
+    }),
+  );
+
+  assert.match(markup, /This trajectory has no renderable records\./);
+  assert.doesNotMatch(
+    markup,
+    /Transcript did not contain any normalizable assistant records\./,
+  );
 });
 
 test("requested virtualization does not mount the full timeline before its scroll ref", () => {

@@ -87,9 +87,18 @@ test("search uses backend results without replacing the saved selection", async 
       },
     },
   });
+  const listScrolls: ScrollToOptions[] = [];
   Object.defineProperty(dom.window.HTMLElement.prototype, "scrollTo", {
     configurable: true,
-    value() {},
+    value(options?: ScrollToOptions | number) {
+      if (
+        this instanceof dom.window.HTMLElement &&
+        this.classList.contains("session-list") &&
+        typeof options === "object"
+      ) {
+        listScrolls.push(options);
+      }
+    },
   });
   for (const property of ["clientHeight", "offsetHeight"]) {
     Object.defineProperty(dom.window.HTMLElement.prototype, property, {
@@ -120,6 +129,9 @@ test("search uses backend results without replacing the saved selection", async 
 
   const first = summary("first", "First trajectory");
   const second = summary("second", "Second trajectory");
+  delete second.cwd;
+  second.syncError =
+    "Transcript did not contain any normalizable assistant records.";
   const sourceLibrary: SourceLibrary = {
     source: "claude-code",
     trajectories: [first, second],
@@ -161,6 +173,34 @@ test("search uses backend results without replacing the saved selection", async 
     assert.ok(
       await testing.screen.findByRole("button", { name: /First trajectory/ }),
     );
+    const metadataToggle = testing.screen.getByRole("button", {
+      name: "Hide trajectory metadata",
+    });
+    assert.match(metadataToggle.textContent ?? "", /messages/);
+    testing.fireEvent.click(metadataToggle);
+    const collapsedMetadataToggle = await testing.screen.findByRole("button", {
+      name: "Show trajectory metadata",
+    });
+    testing.fireEvent.click(collapsedMetadataToggle);
+    await testing.screen.findByRole("button", {
+      name: "Hide trajectory metadata",
+    });
+
+    listScrolls.length = 0;
+    const emptyTrajectoryButton = testing.screen.getByRole("button", {
+      name: /Empty trajectory/,
+    });
+    assert.match(emptyTrajectoryButton.textContent ?? "", /Claude Code/);
+    assert.doesNotMatch(emptyTrajectoryButton.textContent ?? "", /second/);
+    testing.fireEvent.click(emptyTrajectoryButton);
+    await testing.screen.findByRole("heading", { name: "Empty trajectory" });
+    assert.deepEqual(listScrolls, []);
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: /First trajectory/ }),
+    );
+    await testing.screen.findByRole("heading", { name: first.title });
+    assert.deepEqual(listScrolls, []);
+
     const copyButton = testing.screen.getByRole("button", {
       name: "Copy normalized trajectory",
     });
@@ -179,7 +219,7 @@ test("search uses backend results without replacing the saved selection", async 
       name: "Search sessions",
     });
     testing.fireEvent.change(search, { target: { value: "second" } });
-    await testing.screen.findByRole("heading", { name: second.title });
+    await testing.screen.findByRole("heading", { name: "Empty trajectory" });
 
     testing.fireEvent.change(search, { target: { value: "" } });
     await testing.screen.findByRole("heading", { name: first.title });

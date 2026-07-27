@@ -94,7 +94,25 @@ function trajectorySubtitle(trajectory: TrajectorySummary) {
     const parts = trajectory.cwd.split("/").filter(Boolean);
     return parts.at(-1) ?? trajectory.cwd;
   }
-  return trajectory.id;
+  return sourceDefinition(trajectory.source).label;
+}
+
+function isEmptyTrajectory(trajectory: TrajectorySummary) {
+  return (
+    trajectory.syncError?.includes(
+      "did not contain any normalizable assistant records",
+    ) === true ||
+    trajectory.syncError?.includes(
+      "did not contain any normalizable user records",
+    ) === true
+  );
+}
+
+function trajectoryTitle(trajectory: TrajectorySummary) {
+  if (isEmptyTrajectory(trajectory)) {
+    return "Empty trajectory";
+  }
+  return trajectory.title || trajectory.id;
 }
 
 function SourceIcon({
@@ -151,6 +169,7 @@ export default function App() {
   const globalSyncRef = useRef(false);
   const copyResetTimer = useRef<number | undefined>(undefined);
   const copySequence = useRef(0);
+  const skipNextSessionAutoScroll = useRef(false);
 
   const updateSource = useCallback((next: SourceLibrary) => {
     setLibrary((current) => {
@@ -476,6 +495,10 @@ export default function App() {
   }, [source]);
 
   useEffect(() => {
+    if (skipNextSessionAutoScroll.current) {
+      skipNextSessionAutoScroll.current = false;
+      return;
+    }
     const selectedIndex = filtered.findIndex(
       (trajectory) => trajectory.id === selectedSummary?.id,
     );
@@ -492,6 +515,9 @@ export default function App() {
   };
 
   const selectTrajectory = (trajectory: TrajectorySummary) => {
+    if (trajectory.id !== selectedSummary?.id) {
+      skipNextSessionAutoScroll.current = true;
+    }
     setSelectedIds((current) => ({ ...current, [source]: trajectory.id }));
   };
 
@@ -817,7 +843,7 @@ export default function App() {
                         onClick={() => selectTrajectory(trajectory)}
                       >
                         <span className="session-row-top">
-                          <strong>{trajectory.title || trajectory.id}</strong>
+                          <strong>{trajectoryTitle(trajectory)}</strong>
                         </span>
                         <span className="session-row-bottom">
                           <time dateTime={trajectory.updatedAt}>
@@ -909,7 +935,7 @@ export default function App() {
                     <SourceIcon source={source} size={14} />
                   </span>
                   <div>
-                    <h2>{selectedSummary.title || selectedSummary.id}</h2>
+                    <h2>{trajectoryTitle(selectedSummary)}</h2>
                     <p>
                       {sourceInfo.label}
                       <span>·</span>
