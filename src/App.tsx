@@ -419,7 +419,9 @@ export default function App() {
   const copyResetTimer = useRef<number | undefined>(undefined);
   const copySequence = useRef(0);
   const skipNextSessionAutoScroll = useRef(false);
-  const pendingStarToggle = useRef<string | undefined>(undefined);
+  const pendingStarToggle = useRef<
+    { key: string; behavior: ScrollBehavior } | undefined
+  >(undefined);
   const sessionSearchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -1052,11 +1054,11 @@ export default function App() {
   }, [viewKey]);
 
   useEffect(() => {
-    const toggledKey = pendingStarToggle.current;
-    if (toggledKey !== undefined) {
+    const pendingToggle = pendingStarToggle.current;
+    if (pendingToggle !== undefined) {
       pendingStarToggle.current = undefined;
       const toggledIndex = filtered.findIndex(
-        (trajectory) => trajectoryRefKey(trajectory) === toggledKey,
+        (trajectory) => trajectoryRefKey(trajectory) === pendingToggle.key,
       );
       if (toggledIndex < 0) return;
 
@@ -1073,7 +1075,7 @@ export default function App() {
 
       sessionVirtualizer.scrollToIndex(toggledIndex, {
         align: "auto",
-        behavior: "smooth",
+        behavior: pendingToggle.behavior,
       });
       return;
     }
@@ -1179,7 +1181,18 @@ export default function App() {
 
   const toggleStarred = (trajectory: TrajectorySummary) => {
     const key = trajectoryRefKey(trajectory);
-    pendingStarToggle.current = key;
+    const removingStar = starredKeys.has(key);
+    const selected =
+      selectedSummary !== undefined &&
+      trajectoryRefKey(selectedSummary) === key;
+    if (!removingStar) {
+      pendingStarToggle.current = { key, behavior: "smooth" };
+    } else if (selected) {
+      pendingStarToggle.current = { key, behavior: "auto" };
+    } else {
+      pendingStarToggle.current = undefined;
+      skipNextSessionAutoScroll.current = true;
+    }
     setStarred((current) => {
       const next = current.some((item) => trajectoryRefKey(item) === key)
         ? current.filter((item) => trajectoryRefKey(item) !== key)

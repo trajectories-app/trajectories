@@ -465,9 +465,52 @@ test("search uses backend results without replacing the saved selection", async 
     });
     testing.fireEvent.click(starredEmptyButton);
     await testing.screen.findByRole("button", { name: "Star Empty session" });
+    assert.equal(listScrolls.length, 0);
+
+    listScrolls.length = 0;
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: "Star Empty session" }),
+    );
+    await testing.screen.findByRole("button", {
+      name: "Unstar Empty session",
+    });
     assert.equal(listScrolls.at(-1)?.behavior, "smooth");
 
     Object.defineProperty(starredEmptyItem, "getBoundingClientRect", {
+      configurable: true,
+      value: dom.window.HTMLElement.prototype.getBoundingClientRect,
+    });
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: /^Empty session/ }),
+    );
+    await testing.screen.findByRole("heading", { name: "Empty session" });
+    const selectedEmptyStar = testing.screen.getByRole("button", {
+      name: "Unstar Empty session",
+    });
+    const selectedEmptyItem = selectedEmptyStar.closest<HTMLElement>(
+      ".session-virtual-item",
+    );
+    assert.ok(selectedEmptyItem);
+    Object.defineProperty(selectedEmptyItem, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({
+        x: 0,
+        y: 700,
+        top: 700,
+        right: 800,
+        bottom: 755,
+        left: 0,
+        width: 800,
+        height: 55,
+        toJSON: () => ({}),
+      }),
+    });
+    listScrolls.length = 0;
+    testing.fireEvent.click(selectedEmptyStar);
+    await testing.screen.findByRole("button", { name: "Star Empty session" });
+    assert.equal(listScrolls.at(-1)?.behavior, "auto");
+
+    Object.defineProperty(selectedEmptyItem, "getBoundingClientRect", {
       configurable: true,
       value: dom.window.HTMLElement.prototype.getBoundingClientRect,
     });
@@ -479,6 +522,10 @@ test("search uses backend results without replacing the saved selection", async 
       name: "Unstar Empty session",
     });
     assert.equal(listScrolls.length, 0);
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: /^First trajectory/ }),
+    );
+    await testing.screen.findByRole("heading", { name: first.title });
 
     const primarySourceTabs =
       dom.window.document.querySelector(".source-tabs");

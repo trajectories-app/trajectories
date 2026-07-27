@@ -28,9 +28,8 @@ export function Welcome({
         </span>
         <h2 id="welcome-title">Welcome to Trajectories</h2>
         <p>
-          Your coding agents keep a record of every session on this Mac.
-          Trajectories gathers them into one library. Nothing is uploaded or
-          changed.
+          Your coding agents keep a record of every session. Trajectories
+          gathers them into one library. Nothing is uploaded or changed.
         </p>
         <div className="welcome-scan" role="status" aria-label="Import progress">
           {SOURCES.map((item) => {

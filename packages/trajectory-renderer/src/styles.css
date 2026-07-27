@@ -164,11 +164,16 @@
 }
 
 .trj-message {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   padding: 10px 12px;
   border-radius: 10px;
 }
 
 .trj-message.role-user {
+  width: 100%;
   margin: 8px 0;
   border: 1px solid var(--trj-user-border);
   background: var(--trj-user);
@@ -205,11 +210,13 @@
 .trj-tagged-instruction {
   display: grid;
   min-width: 0;
+  max-width: 100%;
   gap: 7px;
 }
 
 .trj-message-marker-text {
   margin: 0;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
@@ -698,6 +705,7 @@ details[open] > summary .trj-chevron {
 
 .trj-markdown {
   min-width: 0;
+  max-width: 100%;
   overflow-wrap: anywhere;
 }
 

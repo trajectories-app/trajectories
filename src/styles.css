@@ -894,7 +894,12 @@ button:disabled {
 }
 
 .session-virtual-item:has(.session-row.selected) .row-star:not(.is-starred) {
-  color: color-mix(in srgb, var(--selection-strong-fg) 82%, transparent);
+  color: var(--muted);
+}
+
+.session-virtual-item:has(.session-row.selected)
+  .row-star:not(.is-starred):hover {
+  color: var(--text);
 }
 
 .session-virtual-item:has(.session-row.selected) .row-star {
