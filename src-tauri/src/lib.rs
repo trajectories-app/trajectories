@@ -24,9 +24,10 @@ const SOURCE_IDS: [&str; 8] = [
 ];
 const WORKER_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const WORKER_STDERR_LIMIT: usize = 64 * 1024;
+const ORIGINAL_TRAJECTORY_BYTE_LIMIT: usize = 4 * 1024 * 1024;
 // Keep this aligned with trajectory-worker.mjs so migrated entries and worker
 // listings share one invalidation boundary.
-const NORMALIZER_CACHE_VERSION: u8 = 3;
+const NORMALIZER_CACHE_VERSION: u8 = 4;
 
 #[derive(Debug, thiserror::Error)]
 enum AppError {
@@ -442,14 +443,13 @@ fn search_trajectory_ids(
     }
     let connection = store.connection()?;
     if query.chars().count() < 3 {
+        // The trigram index cannot match below three characters; fall back to
+        // scanning the plain-text search corpus. Raw trajectory JSON is not
+        // consulted because its keys and syntax would match every session.
         let mut statement = connection.prepare(
             "
             SELECT id FROM trajectories
-            WHERE source = ?1
-              AND (
-                instr(search_text, ?2) > 0
-                OR instr(lower(trajectory_json), ?2) > 0
-              )
+            WHERE source = ?1 AND instr(search_text, ?2) > 0
             ORDER BY ordinal
             ",
         )?;
@@ -484,8 +484,37 @@ fn load_original_trajectory(
     validate_source(&source)?;
     Ok(
         original_trajectory_path(store.inner(), &source, &trajectory_id)?
-            .and_then(|value| fs::read_to_string(value).ok()),
+            .and_then(|value| read_original_excerpt(&value, ORIGINAL_TRAJECTORY_BYTE_LIMIT)),
     )
+}
+
+/// Native transcripts can reach hundreds of megabytes; reading them whole would
+/// hold the entire file in memory and then in the webview DOM. Oversized files
+/// are cut at a UTF-8 boundary and end with an explicit truncation notice.
+fn read_original_excerpt(path: &Path, limit: usize) -> Option<String> {
+    let file = fs::File::open(path).ok()?;
+    let mut buffer = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut buffer).ok()?;
+    if buffer.len() <= limit {
+        return String::from_utf8(buffer).ok();
+    }
+    let total_bytes = fs::metadata(path).map(|metadata| metadata.len()).ok()?;
+    buffer.truncate(limit);
+    let text = match String::from_utf8(buffer) {
+        Ok(text) => text,
+        Err(error) => {
+            let valid = error.utf8_error().valid_up_to();
+            if limit - valid > 3 {
+                return None;
+            }
+            let mut bytes = error.into_bytes();
+            bytes.truncate(valid);
+            String::from_utf8(bytes).ok()?
+        }
+    };
+    Some(format!(
+        "{text}\n… (truncated: showing the first {limit} of {total_bytes} bytes)"
+    ))
 }
 
 #[tauri::command]
@@ -1003,6 +1032,13 @@ fn upsert_trajectory(
     .collect::<Vec<_>>()
     .join("\n")
     .to_lowercase();
+    // Summary fields and the transcript body form one corpus so the short-query
+    // fallback and the trigram index agree on what a search can match.
+    let stored_search_text = if search_text.is_empty() {
+        summary_search_text
+    } else {
+        format!("{summary_search_text}\n{}", search_text.to_lowercase())
+    };
     transaction.execute(
         "
         INSERT INTO trajectories(
@@ -1040,7 +1076,7 @@ fn upsert_trajectory(
             summary.git_branch,
             fingerprint,
             json,
-            summary_search_text
+            stored_search_text
         ],
     )?;
     let row_id = transaction.query_row(
@@ -1051,7 +1087,7 @@ fn upsert_trajectory(
     transaction.execute("DELETE FROM trajectory_search WHERE rowid = ?1", [row_id])?;
     transaction.execute(
         "INSERT INTO trajectory_search(rowid, body) VALUES (?1, ?2)",
-        params![row_id, search_text],
+        params![row_id, stored_search_text],
     )?;
     Ok(())
 }
@@ -1475,6 +1511,13 @@ mod tests {
             search_trajectory_ids(&store, "codex", "IN").unwrap(),
             vec!["session-1"]
         );
+        // Short queries must match the search corpus only, never JSON syntax
+        // such as the "role" keys present in every stored trajectory.
+        assert!(
+            search_trajectory_ids(&store, "codex", "ro")
+                .unwrap()
+                .is_empty()
+        );
         assert!(
             search_trajectory_ids(&store, "codex", "%")
                 .unwrap()
@@ -1713,6 +1756,24 @@ mod tests {
                 .to_string()
                 .contains("after its completion")
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn truncates_oversized_original_transcripts_at_utf8_boundaries() {
+        let root = temporary_directory("original-excerpt");
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("original.jsonl");
+        fs::write(&path, "abcdéfgh").unwrap();
+        assert_eq!(
+            read_original_excerpt(&path, 64).as_deref(),
+            Some("abcdéfgh")
+        );
+        // A five-byte limit lands inside the two-byte "é" and must back up to
+        // the previous character boundary instead of returning invalid UTF-8.
+        let excerpt = read_original_excerpt(&path, 5).unwrap();
+        assert!(excerpt.starts_with("abcd\n… (truncated"));
+        assert!(excerpt.contains("of 9 bytes"));
         fs::remove_dir_all(root).unwrap();
     }
 

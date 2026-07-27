@@ -284,7 +284,7 @@ test("streams only changed trajectories and reports discovery failures as incomp
     sizeBytes: 12,
   };
   const fingerprint = JSON.stringify([
-    3,
+    4,
     listing.path,
     listing.updatedAt,
     listing.sizeBytes,
