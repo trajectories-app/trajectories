@@ -170,6 +170,7 @@ export default function App() {
   const copyResetTimer = useRef<number | undefined>(undefined);
   const copySequence = useRef(0);
   const skipNextSessionAutoScroll = useRef(false);
+  const sessionSearchRef = useRef<HTMLInputElement>(null);
 
   const updateSource = useCallback((next: SourceLibrary) => {
     setLibrary((current) => {
@@ -457,6 +458,57 @@ export default function App() {
   }, [source, visibleSources]);
 
   useEffect(() => {
+    const cycleSource = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Tab" ||
+        !event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        visibleSources.length < 2
+      ) {
+        return;
+      }
+      const currentIndex = visibleSources.findIndex(
+        (item) => item.id === source,
+      );
+      if (currentIndex < 0) return;
+      event.preventDefault();
+      const direction = event.shiftKey ? -1 : 1;
+      const nextIndex =
+        (currentIndex + direction + visibleSources.length) %
+        visibleSources.length;
+      const nextSource = visibleSources[nextIndex];
+      if (nextSource) {
+        setSource(nextSource.id);
+        setSessionsVisible(true);
+      }
+    };
+    window.addEventListener("keydown", cycleSource);
+    return () => window.removeEventListener("keydown", cycleSource);
+  }, [source, visibleSources]);
+
+  useEffect(() => {
+    const focusSessionSearch = (event: KeyboardEvent) => {
+      if (
+        event.key.toLowerCase() !== "f" ||
+        !event.shiftKey ||
+        (!event.metaKey && !event.ctrlKey) ||
+        event.altKey
+      ) {
+        return;
+      }
+      event.preventDefault();
+      setSessionsVisible(true);
+      window.requestAnimationFrame(() => {
+        sessionSearchRef.current?.focus();
+        sessionSearchRef.current?.select();
+      });
+    };
+    window.addEventListener("keydown", focusSessionSearch);
+    return () => window.removeEventListener("keydown", focusSessionSearch);
+  }, []);
+
+  useEffect(() => {
     try {
       window.localStorage.setItem(
         METADATA_COLLAPSED_KEY,
@@ -725,6 +777,7 @@ export default function App() {
             <label className="search-field">
               <Search size={13} aria-hidden="true" />
               <input
+                ref={sessionSearchRef}
                 type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
@@ -740,6 +793,7 @@ export default function App() {
                     : "Search sessions"
                 }
                 aria-label="Search sessions"
+                title="Search sessions (⌘⇧F)"
               />
               {query ? (
                 <button
@@ -873,18 +927,8 @@ export default function App() {
                 <span>
                   {normalizedQuery
                     ? "Try a title, path, model, message, or tool name."
-                    : "Refresh to look in the agent’s standard local store."}
+                    : "Discovered agent trajectories will appear here."}
                 </span>
-                {!normalizedQuery ? (
-                  <button
-                    className="primary-button"
-                    disabled={globalSync || syncing.has(source)}
-                    onClick={() => void syncOne(source)}
-                  >
-                    {syncing.has(source) ? <Spinner size={13} /> : <RefreshCw size={13} />}
-                    Refresh {sourceInfo.label}
-                  </button>
-                ) : null}
               </div>
             )}
           </div>

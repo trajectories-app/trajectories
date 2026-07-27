@@ -132,16 +132,27 @@ test("search uses backend results without replacing the saved selection", async 
   delete second.cwd;
   second.syncError =
     "Transcript did not contain any normalizable assistant records.";
+  const codex = {
+    ...summary("codex-first", "Codex trajectory"),
+    source: "codex" as const,
+    model: "gpt-test",
+  };
   const sourceLibrary: SourceLibrary = {
     source: "claude-code",
     trajectories: [first, second],
     syncedAt: "2026-07-27T00:00:00.000Z",
     complete: true,
   };
+  const codexLibrary: SourceLibrary = {
+    source: "codex",
+    trajectories: [codex],
+    syncedAt: "2026-07-27T00:00:00.000Z",
+    complete: true,
+  };
   const library: LibraryState = {
     version: 2,
     firstLaunch: false,
-    sources: { "claude-code": sourceLibrary },
+    sources: { "claude-code": sourceLibrary, codex: codexLibrary },
   };
   const loaded: string[] = [];
 
@@ -153,7 +164,8 @@ test("search uses backend results without replacing the saved selection", async 
   backend.loadLibrary = async () => structuredClone(library);
   backend.loadTrajectory = async (_source, id) => {
     loaded.push(id);
-    return detail(id === first.id ? first : second);
+    const trajectory = [first, second, codex].find((item) => item.id === id);
+    return trajectory ? detail(trajectory) : null;
   };
   backend.searchTrajectories = async () => [second.id];
   backend.loadOriginalTrajectory = async () => null;
@@ -162,7 +174,9 @@ test("search uses backend results without replacing the saved selection", async 
   ): Promise<SourceLibrary> =>
     source === "claude-code"
       ? structuredClone(sourceLibrary)
-      : { source, trajectories: [], complete: true };
+      : source === "codex"
+        ? structuredClone(codexLibrary)
+        : { source, trajectories: [], complete: true };
 
   const view = testing.render(<App />);
   try {
@@ -173,6 +187,18 @@ test("search uses backend results without replacing the saved selection", async 
     assert.ok(
       await testing.screen.findByRole("button", { name: /First trajectory/ }),
     );
+    assert.equal(testing.fireEvent.keyDown(dom.window.document.body, {
+      key: "Tab",
+      ctrlKey: true,
+    }), false);
+    await testing.screen.findByRole("heading", { name: codex.title });
+    assert.equal(testing.fireEvent.keyDown(dom.window.document.body, {
+      key: "Tab",
+      ctrlKey: true,
+      shiftKey: true,
+    }), false);
+    await testing.screen.findByRole("heading", { name: first.title });
+
     const metadataToggle = testing.screen.getByRole("button", {
       name: "Hide trajectory metadata",
     });
@@ -218,6 +244,19 @@ test("search uses backend results without replacing the saved selection", async 
     const search = testing.screen.getByRole("searchbox", {
       name: "Search sessions",
     });
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: "Hide sessions" }),
+    );
+    testing.fireEvent.keyDown(dom.window.document.body, {
+      key: "f",
+      metaKey: true,
+      shiftKey: true,
+    });
+    await testing.screen.findByRole("button", { name: "Hide sessions" });
+    await testing.waitFor(() =>
+      assert.equal(dom.window.document.activeElement, search),
+    );
+
     testing.fireEvent.change(search, { target: { value: "second" } });
     await testing.screen.findByRole("heading", { name: "Empty trajectory" });
 

@@ -166,6 +166,7 @@ button:disabled {
 }
 
 .wordmark {
+  top: -1px;
   font-size: 13px;
   font-weight: 680;
   letter-spacing: -0.01em;
@@ -724,13 +725,11 @@ button:disabled {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
-  background:
-    radial-gradient(
-      circle at 50% 25%,
-      color-mix(in srgb, var(--background-accent) 2%, transparent),
-      transparent 38%
-    ),
-    var(--content);
+  background: var(--content);
+}
+
+.content-pane > .content-empty {
+  grid-row: 1 / -1;
 }
 
 .content-heading {
