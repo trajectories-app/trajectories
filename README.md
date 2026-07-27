@@ -1,12 +1,12 @@
 # Trajectories
 
 Trajectories is a desktop application for browsing and searching
-coding-agent sessions across harnesses. It uses
+coding-agent sessions across different harnesses. It uses
 [`@letta-ai/trajectory`](https://github.com/letta-ai/trajectory),
 to find them across stores, normalizes them into Trajectory v1
 traces, and presents them in an Apple-style library.
 
-The app supports every source in `@letta-ai/trajectory` 0.2.1:
+The app supports every source in `@letta-ai/trajectory`:
 
 | Agent        | Source        | Default local store  |
 | ------------ | ------------- | -------------------- |
@@ -21,12 +21,7 @@ The app supports every source in `@letta-ai/trajectory` 0.2.1:
 
 ## Developing
 
-Requirements:
-
-- Node.js 22.5+
-- npm
-- Rust and the Tauri 2 platform prerequisites
-- Python/LangGraph only for reading Deep Agents checkpoints
+Requirements: Node.js 22.5+, npm, Xcode command line tools.
 
 ```sh
 npm install
@@ -39,13 +34,13 @@ npm run dev:tauri
 The Node worker is bundled into `src-tauri/resources` by `npm run build:worker`,
 which runs automatically before web and Tauri builds.
 
-To build only the frontend, without packaging the desktop application:
+To build only the frontend without packaging the desktop application:
 
 ```sh
 npm run build:frontend
 ```
 
-For browser-only interface work, start Vite and use the built-in demo library:
+For browser-only interface work, use the built-in demo:
 
 ```sh
 npm run dev
@@ -54,18 +49,23 @@ open 'http://127.0.0.1:1420/?demo=1'
 
 ## Current limitations
 
-- The desktop bundle includes a pinned Node.js runtime for trajectory discovery;
-  a system Node installation is only required for development.
-- The first refresh indexes every local session. Later refreshes reuse unchanged
-  normalized trajectories and only process new or modified sessions.
-- Source roots currently follow Trajectory's defaults and environment-variable
-  overrides. The UI does not yet expose custom root selection.
+- The desktop bundle uses a pinned Node.js runtime for trajectory discovery.
+  This takes about 110MB. It might make sense to replace it with native/wasm
+  compilation via Porffor, scriptc, or perry, once enough Node-like bindings
+  are available.
+- The first refresh indexes every local session. This is slow, but didn't
+  seem to freeze my system, but maybe it will cause issues on yours?
+- Later refreshes only process new or modified sessions. We have not done
+  enough testing to understand the performance properties on systems with
+  lots of trajectories yet.
+- Source roots use Trajectory's defaults and environment-variable overrides.
+  The UI does not yet expose custom root selection.
 - Deep Agents normalization depends on the Python packages used to decode its
   LangGraph checkpoint.
 
 ## Synchronization
 
-Synchronization is read-only, and uses Node.js:
+For each coding agent sync:
 
 1. Rust locates Node.js and starts the bundled `trajectory-worker.mjs`.
 2. The worker uses Trajectory's own `listTrajectories` and normalization APIs.
@@ -77,14 +77,13 @@ Synchronization is read-only, and uses Node.js:
 5. Session summaries and a full-text index load eagerly; normalized records load
    from `library.sqlite` only when a session is selected.
 
-The packaged application includes Node.js 22. Development uses the pinned
+The packaged application includes Node.js 22. Development also uses the pinned
 runtime installed through npm because Trajectory uses the built-in
 `node:sqlite` API for SQLite-backed source discovery.
 
-Trajectories refreshes all sources in the background on launch. Refreshes use
-listing fingerprints to skip unchanged transcripts, and search runs against an
-on-disk full-text index rather than rebuilding transcript strings in the UI.
-A failure in one source doesn't block others.
+Refreshes use listing fingerprints to skip unchanged transcripts, and
+search runs against an on-disk full-text index rather than rebuilding
+transcript strings in the UI. One source failing doesn't block others.
 
 ## Architecture
 
