@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@letta-ai/trajectory": "0.2.1",
+    "@meteor-icons/react": "^4.1.0",
     "@tanstack/react-virtual": "^3.14.8",
     "@tauri-apps/api": "^2.11.1",
     "@tauri-apps/plugin-opener": "^2.5.4",
@@ -29,8 +30,7 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1",
-    "simple-icons": "^16.27.1"
+    "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.11.4",
