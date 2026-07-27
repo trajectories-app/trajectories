@@ -1,21 +1,32 @@
+<!--
+  Source of truth for every icon in this directory. Regenerate the rest by
+  running `npx tauri icon` against this file, passing an ios-color of
+  #141c19 so the iOS variants composite onto the icon's own ground.
+
+  Laid out on the macOS app icon grid: an 824x824 body centred on a 1024
+  canvas, so the icon sits at the same visual size as its neighbours in the
+  Dock rather than a tenth larger. The corner radius is 22.5% of the body.
+
+  The mark is lucide's line-squiggle, the same glyph the app uses for its
+  empty state: a path, for trajectories.
+-->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#25322e"/>
-      <stop offset="1" stop-color="#101614"/>
+      <stop offset="0" stop-color="#33463f"/>
+      <stop offset="1" stop-color="#141c19"/>
     </linearGradient>
     <linearGradient id="line" x1="0" y1="1" x2="1" y2="0">
-      <stop offset="0" stop-color="#72c9ab"/>
-      <stop offset="1" stop-color="#d0eedf"/>
+      <stop offset="0" stop-color="#86dcbc"/>
+      <stop offset="1" stop-color="#e6f8ef"/>
     </linearGradient>
   </defs>
-  <rect width="1024" height="1024" rx="230" fill="url(#bg)"/>
-  <g transform="translate(176 176) scale(28)"
-     fill="none"
-     stroke="url(#line)"
-     stroke-width="2"
-     stroke-linecap="round"
-     stroke-linejoin="round">
+  <rect x="100" y="100" width="824" height="824" rx="185.4" fill="url(#bg)"/>
+  <rect x="102" y="102" width="820" height="820" rx="183.4"
+        fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="4"/>
+  <g transform="translate(211.17 211.17) scale(24.87492)"
+     fill="none" stroke="url(#line)" stroke-width="3.0566"
+     stroke-linecap="round" stroke-linejoin="round">
     <path d="M7 3.5c5-2 7 2.5 3 4C1.5 10 2 15 5 16c5 2 9-10 14-7s.5 13.5-4 12c-5-2.5.5-11 6-2"/>
   </g>
 </svg>
