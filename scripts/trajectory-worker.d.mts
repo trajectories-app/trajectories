@@ -10,6 +10,13 @@ export function normalizeListing(
   records: Array<Record<string, unknown>>;
 }>;
 
+export function deriveTitle(
+  records: Array<
+    Record<string, unknown> & { role?: string; content?: unknown }
+  >,
+  fallback: string,
+): string;
+
 export function assembleOpenHandsEvents(
   directory: string,
 ): Array<Record<string, unknown>>;

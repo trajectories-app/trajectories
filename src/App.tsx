@@ -352,7 +352,7 @@ export default function App() {
   const sessionVirtualizer = useVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: filtered.length,
     enabled: sessionsVisible,
-    estimateSize: () => 57,
+    estimateSize: () => 73,
     getItemKey: sessionItemKey,
     getScrollElement: getSessionScrollElement,
     overscan: 8,

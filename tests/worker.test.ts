@@ -7,6 +7,7 @@ import test from "node:test";
 import {
   SUPPORTED_SOURCES,
   assembleOpenHandsEvents,
+  deriveTitle,
   normalizeListing,
   streamSource,
 } from "../scripts/trajectory-worker.mjs";
@@ -70,6 +71,61 @@ test("normalizes a listed Codex rollout and derives its title", async () => {
   } finally {
     rmSync(root, { recursive: true });
   }
+});
+
+test("title derivation skips injected context and leading image markers", () => {
+  const timestamp = "2026-07-27T00:00:00.000Z";
+  assert.equal(
+    deriveTitle(
+      [
+        {
+          role: "user",
+          content: [
+            "# AGENTS.md instructions for /workspace",
+            "",
+            "<INSTRUCTIONS>",
+            "Generated repository guidance.",
+            "</INSTRUCTIONS>",
+          ].join("\n"),
+          timestamp,
+        },
+        {
+          role: "user",
+          content:
+            "<environment_context><cwd>/workspace</cwd></environment_context>",
+          timestamp,
+        },
+        {
+          role: "user",
+          content:
+            '[Image #1]\n<image name=[Image] path="/tmp/paste.png">\n</image>\nBuild the trajectory viewer',
+          timestamp,
+        },
+      ],
+      "fallback",
+    ),
+    "Build the trajectory viewer",
+  );
+
+  assert.equal(
+    deriveTitle(
+      [
+        {
+          role: "user",
+          content: [
+            "# AGENTS.md instructions for /workspace",
+            "",
+            "<INSTRUCTIONS>Generated guidance.</INSTRUCTIONS>",
+            "",
+            "Review the actual request",
+          ].join("\n"),
+          timestamp,
+        },
+      ],
+      "fallback",
+    ),
+    "Review the actual request",
+  );
 });
 
 test("assembles nested OpenHands JSON and JSONL events in timestamp order", () => {
@@ -198,7 +254,7 @@ test("streams only changed trajectories and reports discovery failures as incomp
     sizeBytes: 12,
   };
   const fingerprint = JSON.stringify([
-    2,
+    3,
     listing.path,
     listing.updatedAt,
     listing.sizeBytes,

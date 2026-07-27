@@ -2676,7 +2676,7 @@ var FILE_SOURCES = /* @__PURE__ */ new Set([
   "openclaw",
   "pi"
 ]);
-var NORMALIZER_CACHE_VERSION = 2;
+var NORMALIZER_CACHE_VERSION = 3;
 async function discoverSource(source, limit) {
   const items = [];
   let cursor;
@@ -2905,12 +2905,65 @@ function compareOpenHandsEvents(left, right) {
   return String(left.id).localeCompare(String(right.id));
 }
 function deriveTitle(records, fallback) {
-  const user = records.find(
-    (record) => record.role === "user" && typeof record.content === "string" && record.content.trim()
-  );
-  if (!user || typeof user.content !== "string") return fallback;
-  const firstLine = user.content.trim().split(/\r?\n/, 1)[0];
+  const content = records.filter(
+    (record) => record.role === "user" && typeof record.content === "string"
+  ).map((record) => userTitleContent(record.content)).find(Boolean);
+  if (!content) return fallback;
+  const firstLine = content.split(/\r?\n/, 1)[0];
   return firstLine.length > 96 ? `${firstLine.slice(0, 95)}\u2026` : firstLine;
+}
+var TITLE_IMAGE_MARKER = /\[Image: source: [^\]\n]*\]|\[Image: \/[^\]\n]*\]|\[Image #\d+\]|\[Image\]|<image\b(?=[^>\r\n]*\bname=(?:"\[Image(?: #\d+)?\]"|'\[Image(?: #\d+)?\]'|\[Image(?: #\d+)?\]))(?=[^>\r\n]*\bpath=(?:"[^"\r\n]+"|'[^'\r\n]+'))[^>\r\n]*>[\t\r\n ]*<\/image>/g;
+function userTitleContent(content) {
+  let index = skipWhitespace(content, 0);
+  let strippedContext = false;
+  const firstLineEnd = content.indexOf("\n", index);
+  const firstLine = content.slice(index, firstLineEnd === -1 ? content.length : firstLineEnd).replace(/\r$/, "");
+  if (/^# AGENTS\.md instructions for(?:\s|$)/.test(firstLine)) {
+    index = firstLineEnd === -1 ? content.length : firstLineEnd + 1;
+    strippedContext = true;
+  }
+  while (index < content.length) {
+    index = skipWhitespace(content, index);
+    const block = parseTaggedInstructionBlockAt(content, index);
+    if (!block) break;
+    index = block.end;
+    strippedContext = true;
+  }
+  const candidate = (strippedContext ? content.slice(index) : content).replace(TITLE_IMAGE_MARKER, " ").trim();
+  return candidate || null;
+}
+function parseTaggedInstructionBlockAt(content, start) {
+  const openingTag = parseOpeningTagAt(content, start);
+  if (!openingTag) return null;
+  const opening = `<${openingTag.tag}>`;
+  const closing = `</${openingTag.tag}>`;
+  let depth = 1;
+  let index = openingTag.end;
+  while (index < content.length) {
+    const nextOpening = content.indexOf(opening, index);
+    const nextClosing = content.indexOf(closing, index);
+    if (nextClosing === -1) return null;
+    if (nextOpening !== -1 && nextOpening < nextClosing) {
+      depth += 1;
+      index = nextOpening + opening.length;
+      continue;
+    }
+    depth -= 1;
+    index = nextClosing + closing.length;
+    if (depth === 0) return { end: index };
+  }
+  return null;
+}
+function parseOpeningTagAt(value, start) {
+  if (value[start] !== "<") return null;
+  const openingEnd = value.indexOf(">", start + 1);
+  if (openingEnd === -1) return null;
+  const tag = value.slice(start + 1, openingEnd);
+  return /^[A-Za-z0-9_-]+$/.test(tag) ? { tag, end: openingEnd + 1 } : null;
+}
+function skipWhitespace(value, index) {
+  while (index < value.length && value[index].trim() === "") index += 1;
+  return index;
 }
 function errorMessage(error) {
   return error instanceof Error ? error.message : String(error);
@@ -2982,6 +3035,7 @@ if (isMain) {
 export {
   SUPPORTED_SOURCES,
   assembleOpenHandsEvents,
+  deriveTitle,
   discoverSource,
   exportHermesSession,
   normalizeListing,

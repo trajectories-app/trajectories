@@ -26,7 +26,7 @@ const WORKER_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const WORKER_STDERR_LIMIT: usize = 64 * 1024;
 // Keep this aligned with trajectory-worker.mjs so migrated entries and worker
 // listings share one invalidation boundary.
-const NORMALIZER_CACHE_VERSION: u8 = 2;
+const NORMALIZER_CACHE_VERSION: u8 = 3;
 
 #[derive(Debug, thiserror::Error)]
 enum AppError {

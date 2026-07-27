@@ -618,14 +618,15 @@ button:disabled {
 }
 
 .session-row-top strong {
+  display: -webkit-box;
   min-width: 0;
   flex: 1;
   overflow: hidden;
   font-size: var(--compact-heading-font-size);
   font-weight: 600;
   line-height: 1.3;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .session-row-bottom time {
