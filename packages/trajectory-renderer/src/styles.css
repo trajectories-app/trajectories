@@ -7,6 +7,8 @@
   --trj-user: rgba(142, 170, 160, 0.11);
   --trj-accent: #8bd4ba;
   --trj-overview-surface: rgba(255, 255, 255, 0.025);
+  --trj-activity-line: rgba(255, 255, 255, 0.04);
+  --trj-activity-surface: rgba(255, 255, 255, 0.012);
   --trj-user-border: rgba(139, 212, 186, 0.14);
   --trj-hover-surface: rgba(255, 255, 255, 0.035);
   --trj-inset-surface: rgba(0, 0, 0, 0.16);
@@ -202,10 +204,13 @@
   white-space: pre-wrap;
 }
 
-.trj-image-marker {
+.trj-image-marker,
+.trj-tagged-instruction-toggle {
   color: var(--trj-quiet-text);
-  font-family: var(--trj-font-mono);
-  font-size: 0.9em;
+  font-family: inherit;
+  font-size: inherit;
+  font-style: normal;
+  font-weight: 400;
 }
 
 .trj-tagged-instruction-toggle {
@@ -219,10 +224,7 @@
   background: transparent;
   font: inherit;
   text-align: left;
-  text-decoration-line: underline;
-  text-decoration-style: dotted;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
+  text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
@@ -246,14 +248,20 @@
   border-radius: var(--trj-card-radius);
   color: var(--trj-quiet-text);
   background: var(--trj-inset-surface);
-  font-family: var(--trj-font-mono);
-  font-size: 11px;
+  font-family: inherit;
+  font-size: inherit;
   line-height: 1.5;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
-.trj-activity,
+.trj-activity {
+  border: 1px solid var(--trj-activity-line);
+  border-radius: var(--trj-card-radius);
+  color: var(--trj-soft);
+  background: var(--trj-activity-surface);
+}
+
 .trj-diagnostics,
 .trj-raw {
   border: 0;
@@ -277,6 +285,8 @@
 }
 
 .trj-activity > summary {
+  box-sizing: border-box;
+  min-height: 33px;
   padding-top: 4px;
   padding-bottom: 4px;
 }
@@ -359,9 +369,6 @@ details[open] > summary .trj-chevron {
 
 .trj-cluster {
   overflow: hidden;
-  border: 1px solid var(--trj-line);
-  border-radius: var(--trj-card-radius);
-  background: var(--trj-card);
 }
 
 .trj-cluster > summary {
@@ -371,7 +378,7 @@ details[open] > summary .trj-chevron {
 }
 
 .trj-cluster[open] > summary {
-  border-bottom: 1px solid var(--trj-line);
+  border-bottom: 1px solid var(--trj-activity-line);
 }
 
 .trj-cluster-body {
@@ -380,6 +387,11 @@ details[open] > summary .trj-chevron {
 
 .trj-cluster-body .trj-activity > summary {
   padding-left: 10px;
+}
+
+.trj-cluster-body .trj-activity {
+  border: 0;
+  background: transparent;
 }
 
 .trj-cluster-body .trj-payload,
@@ -457,12 +469,12 @@ details[open] > summary .trj-chevron {
 .trj-turnbar {
   position: sticky;
   z-index: 4;
-  top: 6px;
+  top: -13px;
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-top: -21px;
-  margin-bottom: 12px;
+  margin-top: -40px;
+  margin-bottom: 34px;
   padding: 5px 6px;
   border: 1px solid var(--trj-line);
   border-radius: 9px;
@@ -473,6 +485,8 @@ details[open] > summary .trj-chevron {
 }
 
 .trj-turnbar-step {
+  position: relative;
+  top: -1px;
   display: inline-grid;
   width: 24px;
   height: 24px;

@@ -230,9 +230,17 @@ test("search uses backend results without replacing the saved selection", async 
       testing.screen.queryByRole("button", { name: /^Empty session/ }),
       null,
     );
-    testing.fireEvent.click(
-      testing.screen.getByRole("button", { name: "Show" }),
+    const showEmptySessions = testing.screen.getByRole("checkbox", {
+      name: "Show empty sessions",
+    });
+    assert.equal(showEmptySessions.getAttribute("aria-checked"), null);
+    assert.equal((showEmptySessions as HTMLInputElement).checked, false);
+    assert.equal(
+      testing.screen.queryByText(/empty sessions? hidden/i),
+      null,
     );
+    testing.fireEvent.click(showEmptySessions);
+    assert.equal((showEmptySessions as HTMLInputElement).checked, true);
     const emptyTrajectoryButton = await testing.screen.findByRole("button", {
       name: /^Empty session/,
     });

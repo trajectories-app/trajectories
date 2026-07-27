@@ -42,6 +42,7 @@ import {
   type ToolAction,
   type ToolActionKind,
 } from "./summaries";
+import { formatMessageTimestamp, formatTimestamp } from "./timestamps";
 import { MessageContent } from "./MessageContent";
 import { TrajectoryMarkdown } from "./TrajectoryMarkdown";
 import type {
@@ -103,16 +104,6 @@ function formatDuration(milliseconds: number | undefined) {
   if (minutes < 60) return `${minutes}m ${remainder}s`;
   const hours = Math.floor(minutes / 60);
   return `${hours}h ${minutes % 60}m`;
-}
-
-function formatTimestamp(timestamp: string | undefined) {
-  if (!timestamp) return undefined;
-  const value = new Date(timestamp);
-  if (Number.isNaN(value.valueOf())) return timestamp;
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(value);
 }
 
 function Disclosure({
@@ -389,10 +380,9 @@ function ToolCluster({
           <ChevronRight size={13} className="trj-chevron" />
           <Wrench size={13} className="trj-action-icon" />
           <span className="trj-activity-title">{clusterTitle(item.tools)}</span>
-          <span className="trj-activity-meta">
-            {item.tools.length} actions
-            {duration ? ` · ${duration}` : ""}
-          </span>
+          {duration ? (
+            <span className="trj-activity-meta">{duration}</span>
+          ) : null}
         </>
       }
       renderBody={() => (
@@ -485,6 +475,7 @@ function TimelineItemView({
   expandedKeys,
   setExpanded,
   onOpenUrl,
+  now,
 }: {
   item: TrajectoryViewItem;
   itemKey: string;
@@ -492,6 +483,7 @@ function TimelineItemView({
   expandedKeys: Set<string>;
   setExpanded: (key: string, expanded: boolean) => void;
   onOpenUrl?: (url: string) => void | Promise<void>;
+  now: number;
 }) {
   if (item.type === "tools") {
     return (
@@ -517,7 +509,12 @@ function TimelineItemView({
     <article className={`trj-message role-${item.role}`}>
       <header>
         <strong>{item.role === "user" ? "You" : assistantLabel}</strong>
-        <time dateTime={item.timestamp}>{formatTimestamp(item.timestamp)}</time>
+        <time
+          dateTime={item.timestamp}
+          title={formatTimestamp(item.timestamp)}
+        >
+          {formatMessageTimestamp(item.timestamp, now)}
+        </time>
       </header>
       <MessageContent
         text={item.content}
@@ -549,6 +546,7 @@ export function TrajectoryRenderer({
   const disclosureScope = `${trajectory.source}:${trajectory.id}`;
   const timelineRef = useRef<HTMLElement>(null);
   const [timelineScrollMargin, setTimelineScrollMargin] = useState(0);
+  const [timestampNow, setTimestampNow] = useState(() => Date.now());
   const [expandedActivityKeys, setExpandedActivityKeys] = useState<Set<string>>(
     () => new Set(),
   );
@@ -598,6 +596,14 @@ export function TrajectoryRenderer({
     },
     [],
   );
+
+  useEffect(() => {
+    const interval = window.setInterval(
+      () => setTimestampNow(Date.now()),
+      60_000,
+    );
+    return () => window.clearInterval(interval);
+  }, []);
 
   const turns = useMemo(
     () =>
@@ -889,6 +895,7 @@ export function TrajectoryRenderer({
                     expandedKeys={expandedActivityKeys}
                     setExpanded={setActivityExpanded}
                     onOpenUrl={onOpenUrl}
+                    now={timestampNow}
                   />
                 </div>
               );
@@ -904,6 +911,7 @@ export function TrajectoryRenderer({
                   expandedKeys={expandedActivityKeys}
                   setExpanded={setActivityExpanded}
                   onOpenUrl={onOpenUrl}
+                  now={timestampNow}
                 />
               );
             })}

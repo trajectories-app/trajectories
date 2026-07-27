@@ -405,10 +405,6 @@ export default function App() {
     }
     return list;
   }, [normalizedText, parsedQuery, searchResult, source, trajectories]);
-  const hiddenEmptyCount = useMemo(
-    () => matching.filter(isEmptyTrajectory).length,
-    [matching],
-  );
   const filtered = useMemo(
     () =>
       showEmpties
@@ -1140,6 +1136,15 @@ export default function App() {
             <label>
               <input
                 type="checkbox"
+                checked={showEmpties}
+                onChange={(event) => setShowEmpties(event.target.checked)}
+              />
+              <span className="source-option-checkbox" aria-hidden="true" />
+              <span className="source-option-label">Show empty sessions</span>
+            </label>
+            <label>
+              <input
+                type="checkbox"
                 checked={showUnusedAgents}
                 onChange={(event) => setShowUnusedAgents(event.target.checked)}
               />
@@ -1293,7 +1298,7 @@ export default function App() {
                 <strong>Couldn't search sessions</strong>
                 <span>{searchError}</span>
               </div>
-            ) : filtered.length || hiddenEmptyCount ? (
+            ) : filtered.length ? (
               <>
                 <div
                   className="session-virtual-list"
@@ -1373,29 +1378,6 @@ export default function App() {
                     );
                   })}
                 </div>
-                {hiddenEmptyCount ? (
-                  <div className="session-list-footer">
-                    {showEmpties ? (
-                      <button type="button" onClick={() => setShowEmpties(false)}>
-                        Hide {hiddenEmptyCount.toLocaleString()} empty session
-                        {hiddenEmptyCount === 1 ? "" : "s"}
-                      </button>
-                    ) : (
-                      <>
-                        <span>
-                          {hiddenEmptyCount.toLocaleString()} empty session
-                          {hiddenEmptyCount === 1 ? "" : "s"} hidden
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setShowEmpties(true)}
-                        >
-                          Show
-                        </button>
-                      </>
-                    )}
-                  </div>
-                ) : null}
               </>
             ) : (
               <div className="pane-empty">
@@ -1464,28 +1446,30 @@ export default function App() {
                         <DotSeparated>
                           {stats
                             ? [
-                                `${stats.messages} message${
-                                  stats.messages === 1 ? "" : "s"
-                                }`,
-                                stats.toolCalls
-                                  ? `${stats.toolCalls} tool${
-                                      stats.toolCalls === 1 ? "" : "s"
-                                    }`
-                                  : null,
-                                formatDuration(stats.durationMs),
+                                selectedProject,
                                 selectedModel ? (
                                   <span title={selectedSummary.model}>
                                     {selectedModel}
                                   </span>
                                 ) : null,
-                                selectedProject,
+                                `${stats.messages} message${
+                                  stats.messages === 1 ? "" : "s"
+                                }`,
+                                stats.startedAt ? (
+                                  <time dateTime={stats.startedAt}>
+                                    Started {formatSessionDate(stats.startedAt)}
+                                  </time>
+                                ) : null,
                                 <time dateTime={selectedSummary.updatedAt}>
+                                  Last updated{" "}
                                   {formatSessionDate(selectedSummary.updatedAt)}
                                 </time>,
+                                formatDuration(stats.durationMs),
                               ]
                             : [
                                 sourceInfo.label,
                                 <time dateTime={selectedSummary.updatedAt}>
+                                  Last updated{" "}
                                   {formatSessionDate(selectedSummary.updatedAt)}
                                 </time>,
                               ]}

@@ -475,8 +475,12 @@ button:disabled {
 }
 
 .source-options {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 7px;
   margin: 10px 12px;
-  padding-top: 10px;
+  padding-top: 16px;
   border-top: 1px solid var(--line);
 }
 
@@ -698,7 +702,7 @@ button:disabled {
   min-width: 0;
   overflow: hidden;
   flex-direction: column;
-  gap: 5px;
+  gap: 3px;
   padding: 9px 10px 8px;
   border: 0;
   border-radius: var(--card-radius);
@@ -833,37 +837,6 @@ button:disabled {
   background: var(--selection-strong);
   box-shadow: 0 0 0 1px
     color-mix(in srgb, var(--selection-strong-fg) 25%, transparent);
-}
-
-/* Sticky so the affordance is visible without scrolling 2,000 rows. */
-.session-list-footer {
-  position: sticky;
-  bottom: -6px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin: 8px -6px -6px;
-  padding: 9px 12px;
-  border-top: 1px solid var(--line);
-  color: var(--subtle);
-  background: var(--sessions);
-  font-size: var(--caption-font-size);
-}
-
-.session-list-footer button {
-  padding: 2px 5px;
-  border: 0;
-  border-radius: 5px;
-  color: var(--accent);
-  background: transparent;
-  font-size: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.session-list-footer button:hover {
-  background: var(--hover);
 }
 
 .pane-empty,
@@ -1132,6 +1105,8 @@ button:disabled {
   --trj-user: rgba(69, 111, 95, 0.08);
   --trj-accent: var(--accent);
   --trj-user-border: rgba(36, 118, 90, 0.13);
+  --trj-activity-line: rgba(34, 45, 40, 0.055);
+  --trj-activity-surface: rgba(35, 44, 40, 0.012);
   --trj-inset-surface: rgba(35, 44, 40, 0.035);
   --trj-code-surface: rgba(35, 44, 40, 0.035);
   --trj-code-button-surface: #eff0ef;
