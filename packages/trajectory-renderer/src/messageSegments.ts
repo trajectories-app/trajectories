@@ -18,8 +18,10 @@ export interface ImageMarkerSegment {
   text: string;
 }
 
+// Keep this aligned with TITLE_IMAGE_MARKER in scripts/trajectory-worker.mjs
+// so a marker stripped from a derived title also collapses in the transcript.
 const IMAGE_MARKER_SOURCE =
-  /\[Image: source: [^\]\n]*\]|\[Image: \/[^\]\n]*\]|\[Image #\d+\]|\[Image\]|<image\b(?=[^>\r\n]*\bname=(?:"\[Image\]"|'\[Image\]'|\[Image\]))(?=[^>\r\n]*\bpath=(?:"[^"\r\n]+"|'[^'\r\n]+'))[^>\r\n]*>[\t\r\n ]*<\/image>/;
+  /\[Image: source: [^\]\n]*\]|\[Image: \/[^\]\n]*\]|\[Image #\d+\]|\[Image\]|<image\b(?=[^>\r\n]*\bname=(?:"\[Image(?: #\d+)?\]"|'\[Image(?: #\d+)?\]'|\[Image(?: #\d+)?\]))(?=[^>\r\n]*\bpath=(?:"[^"\r\n]+"|'[^'\r\n]+'))[^>\r\n]*>[\t\r\n ]*<\/image>/;
 
 interface TextRange {
   start: number;

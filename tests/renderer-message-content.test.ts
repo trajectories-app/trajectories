@@ -8,16 +8,24 @@ import {
 test("recognizes image references without exposing their source paths", () => {
   const codexMarker =
     '<image name=[Image] path="/private/tmp/paste.png">\n</image>';
+  const numberedMarker =
+    '<image name="[Image #3]" path="/private/tmp/screenshot.png">\n</image>';
   const segments = splitImageMarkers(
-    `Start [Image] [Image #2] [Image: source: /private/cache/3.png] ${codexMarker} end`,
+    `Start [Image] [Image #2] [Image: source: /private/cache/3.png] ${codexMarker} ${numberedMarker} end`,
   );
 
   assert.equal(
     segments.filter((segment) => segment.kind === "image").length,
-    4,
+    5,
   );
   assert.equal(segments.at(0)?.text, "Start ");
   assert.equal(segments.at(-1)?.text, " end");
+  assert.ok(
+    segments.every(
+      (segment) => !segment.text.includes("/private/tmp/screenshot.png") ||
+        segment.kind === "image",
+    ),
+  );
 });
 
 test("collapses complete tagged instruction messages behind their tag labels", () => {

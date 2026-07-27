@@ -147,12 +147,16 @@ export function trajectoryStats(records: TrajectoryRecord[]): TrajectoryStats {
   let reasoningSteps = 0;
   let toolCalls = 0;
   let toolResults = 0;
-  const timestamps: number[] = [];
+  let started: number | undefined;
+  let ended: number | undefined;
 
   for (const record of records) {
     if (record.role === "meta") continue;
     const timestamp = Date.parse(record.timestamp);
-    if (!Number.isNaN(timestamp)) timestamps.push(timestamp);
+    if (!Number.isNaN(timestamp)) {
+      if (started === undefined || timestamp < started) started = timestamp;
+      if (ended === undefined || timestamp > ended) ended = timestamp;
+    }
     if (record.role === "user") userMessages += 1;
     if (record.role === "assistant") {
       if (record.content) assistantMessages += 1;
@@ -161,9 +165,6 @@ export function trajectoryStats(records: TrajectoryRecord[]): TrajectoryStats {
     if (record.role === "reasoning") reasoningSteps += 1;
     if (record.role === "tool") toolResults += 1;
   }
-
-  const started = timestamps.length ? Math.min(...timestamps) : undefined;
-  const ended = timestamps.length ? Math.max(...timestamps) : undefined;
   return {
     messages: userMessages + assistantMessages,
     userMessages,
