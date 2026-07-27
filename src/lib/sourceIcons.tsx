@@ -1,156 +1,174 @@
 import type { ReactNode } from "react";
-import { siClaudecode, siLangchain } from "simple-icons";
+import { siClaudecode, siLangchain, siPi } from "simple-icons";
 import type { TrajectorySource } from "../types";
 
 /**
- * Brand marks for each supported agent harness.
+ * Marks for each supported agent harness.
  *
- * Marks published in the `simple-icons` catalog are used directly:
- * Claude Code for `claude-code` and LangChain for `deepagents` (Deep
- * Agents is LangChain's LangGraph-based harness). The remaining marks
- * are vendored from each project's own vector assets, redrawn only to
- * a single `currentColor` tone so they tint with the source accent:
+ * The art comes from a different place for every harness, so no two marks
+ * arrive on the same grid, at the same extent, or at the same weight: the
+ * OpenAI knot is a hairline that fills its whole viewBox, the pi block is a
+ * solid that fills its own, and the Claude Code mark is short and wide. Left
+ * as authored they read as eight unrelated sizes in the same tile.
  *
- * - Codex: the OpenAI mark from the CC0-licensed simple-icons 12.x
- *   release that still carried it.
- * - Letta Code: the mark from letta.com's favicon.
- * - OpenHands: the waving-hands mark from all-hands.dev's monochrome
- *   logo.
- * - OpenClaw: the lobster from openclaw.ai's favicon, flattened to a
- *   silhouette with knocked-out eyes.
- * - pi: the block π mark from pi.dev's favicon.
+ * So nothing here is rendered as authored. Each mark declares the tight
+ * visual bounds of its art - strokes included - and the ink density of that
+ * art over the square enclosing those bounds. `placement` resolves the two
+ * onto one 24-unit grid: bounds fix the optical box every mark fills, and
+ * density trades size against weight so a solid does not overpower an
+ * outline. Adding a mark means measuring those two numbers rather than
+ * eyeballing a viewBox.
  *
- * Hermes Agent has no published vector mark, so a feather quill in the
- * same filled style stands in. Sources without an entry (agent
- * harnesses added to Trajectory after this catalog) fall back to the
- * Letta Code mark.
+ * Where the art comes from:
+ *
+ * - Claude Code, LangChain (Deep Agents runs on LangChain's LangGraph) and pi
+ *   are imported from the `simple-icons` catalog.
+ * - Codex uses the OpenAI mark from the CC0-licensed simple-icons 12.x
+ *   release that still carried it, vendored below.
+ * - Letta Code uses the mark from letta.com's favicon.
+ * - Hermes Agent publishes no vector mark; OpenClaw's lobster and OpenHands'
+ *   waving hands carry far too much detail to survive 16px. All three get
+ *   plain iconography instead - a quill, a pincer, an open hand - drawn to
+ *   this file's weight. They stand for the harness and are not vendor logos.
+ * - Sources with no entry, meaning harnesses Trajectory gains after this
+ *   catalog was compiled, get the neutral terminal mark.
  */
 
-function Glyph({
-  viewBox,
-  size,
-  children,
-}: {
-  viewBox: string;
-  size: number;
-  children: ReactNode;
-}) {
-  return (
-    <svg
-      viewBox={viewBox}
-      width={size}
-      height={size}
-      fill="currentColor"
-      aria-hidden="true"
-      focusable="false"
-    >
-      {children}
-    </svg>
-  );
+/** Square grid every mark is resolved onto. */
+const GRID = 24;
+/** Extent a mark of reference weight fills on that grid. */
+const OPTICAL_BOX = 19;
+/** Ink density treated as neutral; heavier marks are set smaller, lighter larger. */
+const REFERENCE_WEIGHT = 0.47;
+/** How strongly weight trades against size. At 0, bounds alone would decide. */
+const WEIGHT_EXPONENT = 0.34;
+/** Bounds on that trade, so an outlier cannot escape the optical box. */
+const MIN_WEIGHT_SCALE = 0.85;
+const MAX_WEIGHT_SCALE = 1.15;
+
+interface Mark {
+  /**
+   * Tight visual bounds of `art`, as [x, y, width, height], in whatever
+   * coordinate space `art` happens to be drawn in - `placement` maps that
+   * space onto the shared grid, so it never has to be the grid itself.
+   */
+  bounds: readonly [number, number, number, number];
+  /** Ink area of `art` over the square enclosing `bounds`, from 0 to 1. */
+  weight: number;
+  art: ReactNode;
 }
 
-function simpleIconGlyph(icon: { path: string }) {
-  return function SimpleIconGlyph(size: number) {
-    return (
-      <Glyph viewBox="0 0 24 24" size={size}>
-        <path d={icon.path} />
-      </Glyph>
-    );
-  };
+function placement({ bounds, weight }: Mark) {
+  const [x, y, width, height] = bounds;
+  const weightScale = Math.min(
+    MAX_WEIGHT_SCALE,
+    Math.max(MIN_WEIGHT_SCALE, (REFERENCE_WEIGHT / weight) ** WEIGHT_EXPONENT),
+  );
+  const scale = (OPTICAL_BOX / Math.max(width, height)) * weightScale;
+  const x0 = GRID / 2 - (x + width / 2) * scale;
+  const y0 = GRID / 2 - (y + height / 2) * scale;
+  return `translate(${x0} ${y0}) scale(${scale})`;
+}
+
+function catalogMark(
+  icon: { path: string },
+  bounds: Mark["bounds"],
+  weight: number,
+): Mark {
+  return { bounds, weight, art: <path d={icon.path} /> };
 }
 
 // OpenAI mark, vendored from simple-icons 12.4.0 (CC0).
 const OPENAI_PATH =
   "M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z";
 
-// Letta mark, vendored from letta.com's favicon. Also the fallback for
-// agent harnesses that are not yet in this catalog.
-function lettaGlyph(size: number) {
-  return (
-    <Glyph viewBox="0 0 224 224" size={size}>
-      <path d="M130.929 92.9545H92.9546V130.929H130.929V92.9545Z" />
-      <path d="M168.904 42.8702V17H54.9746V42.8702C54.9746 49.5579 49.558 54.9746 42.8702 54.9746H17V168.904H42.8702C49.558 168.904 54.9746 174.32 54.9746 181.008V206.878H168.904V181.008C168.904 174.32 174.32 168.904 181.008 168.904H206.878V54.9746H181.008C174.32 54.9746 168.904 49.5579 168.904 42.8702ZM168.904 156.794C168.904 163.482 163.487 168.898 156.799 168.898H67.0842C60.3965 168.898 54.9799 163.482 54.9799 156.794V67.079C54.9799 60.3912 60.3965 54.9746 67.0842 54.9746H156.799C163.487 54.9746 168.904 60.3912 168.904 67.079V156.794Z" />
-    </Glyph>
-  );
-}
+// Letta mark, vendored from letta.com's favicon.
+const lettaArt = (
+  <>
+    <path d="M130.929 92.9545H92.9546V130.929H130.929V92.9545Z" />
+    <path d="M168.904 42.8702V17H54.9746V42.8702C54.9746 49.5579 49.558 54.9746 42.8702 54.9746H17V168.904H42.8702C49.558 168.904 54.9746 174.32 54.9746 181.008V206.878H168.904V181.008C168.904 174.32 174.32 168.904 181.008 168.904H206.878V54.9746H181.008C174.32 54.9746 168.904 49.5579 168.904 42.8702ZM168.904 156.794C168.904 163.482 163.487 168.898 156.799 168.898H67.0842C60.3965 168.898 54.9799 163.482 54.9799 156.794V67.079C54.9799 60.3912 60.3965 54.9746 67.0842 54.9746H156.799C163.487 54.9746 168.904 60.3912 168.904 67.079V156.794Z" />
+  </>
+);
 
-// Feather quill in the catalog's filled style; Hermes Agent publishes no
-// vector mark of its own.
-function hermesGlyph(size: number) {
-  return (
-    <Glyph viewBox="0 0 24 24" size={size}>
-      <path
-        fillRule="evenodd"
-        d="M20.8 3.2C17.2 1.3 12.3 1.8 9.2 4.9 6.3 7.8 5.3 11.9 6.2 15.5L2.3 19.4A1 1 0 0 0 3.7 20.8L7.6 16.9C11.2 17.8 15.3 16.8 18.2 13.9 21.3 10.8 22.7 6.8 20.8 3.2ZM18.3 5 7.5 15.8 6.8 15.1 17.6 4.3Z"
-      />
-    </Glyph>
-  );
-}
+// A quill, for Hermes the messenger.
+const hermesArt = (
+  <path
+    fillRule="evenodd"
+    d="M20.8 3.2C17.2 1.3 12.3 1.8 9.2 4.9 6.3 7.8 5.3 11.9 6.2 15.5L2.3 19.4A1 1 0 0 0 3.7 20.8L7.6 16.9C11.2 17.8 15.3 16.8 18.2 13.9 21.3 10.8 22.7 6.8 20.8 3.2ZM18.3 5 7.5 15.8 6.8 15.1 17.6 4.3Z"
+  />
+);
 
-// Lobster from openclaw.ai's favicon, flattened to one tone.
-function openclawGlyph(size: number) {
-  return (
-    <Glyph viewBox="0 0 120 120" size={size}>
-      <path
-        fillRule="evenodd"
-        d="M60 10C30 10 15 35 15 55 15 75 30 95 45 100L45 110 55 110 55 100C55 100 60 102 65 100L65 110 75 110 75 100C90 95 105 75 105 55 105 35 90 10 60 10ZM51 35A6 6 0 1 1 39 35 6 6 0 1 1 51 35ZM81 35A6 6 0 1 1 69 35 6 6 0 1 1 81 35Z"
-      />
-      <path d="M20 45C5 40 0 50 5 60 10 70 20 65 25 55 28 48 25 45 20 45Z" />
-      <path d="M100 45C115 40 120 50 115 60 110 70 100 65 95 55 92 48 95 45 100 45Z" />
-      <path
-        d="M45 15Q35 5 30 8"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="3"
-        strokeLinecap="round"
-      />
-      <path
-        d="M75 15Q85 5 90 8"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="3"
-        strokeLinecap="round"
-      />
-    </Glyph>
-  );
-}
+// A pincer: a palm and two opposed jaws, thick enough to hold their gape at
+// 16px, where the lobster it stands in for collapses into a blob.
+const openClawArt = (
+  <>
+    <circle cx="7.6" cy="14" r="5.5" />
+    <g fill="none" stroke="currentColor" strokeLinecap="round">
+      <path d="M9.6 10.4 19.4 5.6" strokeWidth="5.2" />
+      <path d="M10.6 17 19.8 15.4" strokeWidth="4.4" />
+    </g>
+  </>
+);
 
-// Waving-hands mark from all-hands.dev's monochrome OpenHands logo.
-function openhandsGlyph(size: number) {
-  return (
-    <Glyph viewBox="0 0 45 30" size={size}>
-      <path d="M21.5312 5.05737V0.890717C21.5312 0.545539 21.8112 0.265625 22.1563 0.265625C22.5015 0.265625 22.7814 0.545539 22.7814 0.890717V5.05737C22.7814 5.40255 22.5015 5.68246 22.1563 5.68246C21.8112 5.68246 21.5312 5.40255 21.5312 5.05737Z" />
-      <path d="M24.7604 5.67711L26.8437 2.06869C27.0163 1.76976 27.3987 1.6673 27.6976 1.83989C27.9965 2.01248 28.099 2.39485 27.9264 2.69378L25.8431 6.30221C25.6705 6.60114 25.2881 6.7036 24.9892 6.53101C24.6902 6.35842 24.5878 5.97605 24.7604 5.67711Z" />
-      <path d="M19.5521 5.67711L17.4688 2.06869C17.2962 1.76976 16.9138 1.6673 16.6149 1.83989C16.316 2.01248 16.2135 2.39485 16.3861 2.69378L18.4694 6.30221C18.642 6.60114 19.0244 6.7036 19.3233 6.53101C19.6223 6.35842 19.7247 5.97605 19.5521 5.67711Z" />
-      <path d="M42.1884 18.6093C42.1884 17.5232 42.4814 14.303 42.5735 13.2402C42.6357 12.5217 42.5493 12.1279 42.4337 11.9268C42.349 11.7793 42.2163 11.675 41.8969 11.6536C41.6661 11.6381 41.4147 11.7039 41.2269 11.8733C41.0508 12.0321 40.8544 12.351 40.8544 12.9958L40.8531 13.0321L40.566 17.9279C40.5557 18.104 40.4714 18.2678 40.334 18.3785C40.1965 18.489 40.0187 18.5363 39.8445 18.5087L36.8357 18.0326L33.5911 17.6016C33.2913 17.5618 33.0631 17.313 33.0491 17.011L32.8702 13.1422L32.8686 13.1093C32.7887 11.5688 32.7133 10.1635 32.7133 9.72899C32.7133 8.51627 32.508 8.0047 32.3285 7.78952C32.1855 7.61797 31.9799 7.54259 31.5397 7.54259C31.3815 7.54259 31.2702 7.57495 31.1865 7.62384C31.1042 7.67193 31.0106 7.75811 30.9212 7.92675C30.7297 8.28821 30.5901 8.96782 30.642 10.1549C30.7093 11.6946 30.8143 12.8449 30.9171 13.882C31.0198 14.9174 31.1221 15.8574 31.1789 16.9496C31.2679 18.6595 31.2599 19.8382 31.19 20.6382C31.155 21.0377 31.1033 21.3604 31.0335 21.6155C30.9673 21.8572 30.8681 22.1032 30.6955 22.2871C30.4866 22.5096 30.189 22.6158 29.8797 22.5413C29.6344 22.4822 29.462 22.327 29.3678 22.228C29.1708 22.021 29.0317 21.7537 28.977 21.6159C28.6595 20.8149 27.6772 18.9547 26.3473 17.9048C25.9593 17.5985 25.6766 17.5101 25.4987 17.4966C25.3311 17.484 25.2094 17.5336 25.1139 17.6095C25.0086 17.6932 24.93 17.8148 24.891 17.9298C24.8772 17.9705 24.8713 17.9996 24.8689 18.018C25.2294 18.6265 26.6592 20.8572 27.3335 23.1212C27.836 24.8087 29.0478 26.5283 29.9524 27.2648C30.8285 27.9779 32.4029 28.4199 34.1766 28.5071C35.9333 28.5934 37.7429 28.3241 39.0164 27.7533C41.4764 26.6505 41.9775 24.222 42.202 23.1693C42.3762 22.3522 42.3795 21.4801 42.3329 20.6708C42.3096 20.2671 42.2749 19.8896 42.2447 19.5417C42.2152 19.2037 42.1884 18.877 42.1884 18.6093ZM36.3023 8.1291C36.3023 7.74995 36.2009 7.41199 36.0332 7.18593C35.8816 6.98151 35.6587 6.84011 35.3003 6.84003C35.0071 6.83998 34.8098 6.87613 34.6705 6.93552C34.5456 6.98879 34.4408 7.07147 34.3455 7.22545C34.1255 7.58065 33.9642 8.29415 33.9632 9.71571L34.1188 13.0812C34.1769 14.2038 34.2376 15.4203 34.2775 16.4317L36.3023 16.7005V8.1291ZM37.5525 16.8801L39.3582 17.1659L39.6042 12.9806V9.75302C39.6042 9.3098 39.4236 9.03877 39.2099 8.86518C38.9718 8.67169 38.6936 8.60243 38.5624 8.60243C38.3232 8.60244 38.0763 8.6396 37.8984 8.76589C37.7614 8.86315 37.5525 9.09313 37.5525 9.75302V16.8801ZM40.8544 10.6288C41.2283 10.4426 41.6286 10.383 41.9803 10.4066C42.6177 10.4493 43.1798 10.7159 43.5176 11.3039C43.8246 11.8383 43.8886 12.5446 43.8189 13.3483C43.7227 14.459 43.4382 17.5942 43.4382 18.6093C43.4382 18.8129 43.4594 19.084 43.4898 19.4333C43.5193 19.7726 43.5563 20.1722 43.5808 20.5987C43.6299 21.4501 43.6332 22.452 43.4246 23.4301C43.2073 24.4491 42.6189 27.5081 39.528 28.8937C38.026 29.5671 36.0073 29.8486 34.1153 29.7557C32.2402 29.6635 30.345 29.1962 29.1632 28.2342C28.0509 27.3286 26.7048 25.3897 26.1355 23.4782C25.4925 21.3191 24.0999 19.1899 23.7524 18.5865C23.5478 18.2312 23.6118 17.8093 23.7072 17.5283C23.8148 17.2112 24.0232 16.8794 24.3364 16.6306C24.6594 16.374 25.0879 16.2118 25.5929 16.2499C26.0877 16.2873 26.6005 16.5123 27.1217 16.9237C28.4629 17.9825 29.4469 19.653 29.9294 20.6774C29.9343 20.6304 29.9403 20.5812 29.9448 20.5295C30.0075 19.8136 30.0184 18.7008 29.9306 17.0145C29.8757 15.9588 29.7773 15.0548 29.6732 14.0054C29.5694 12.9576 29.4618 11.7819 29.3931 10.2096C29.3383 8.95493 29.467 8.00218 29.8168 7.34181C29.9981 6.99957 30.2435 6.7272 30.5557 6.54471C30.8664 6.36312 31.2051 6.29272 31.5397 6.29272C32.0342 6.29272 32.6504 6.36238 33.1411 6.83086C33.1844 6.73779 33.2316 6.65008 33.2828 6.56748C33.5095 6.20145 33.8108 5.94302 34.1801 5.78556C34.535 5.63425 34.9199 5.58979 35.3003 5.58984C36.0651 5.58996 36.6561 5.92747 37.0371 6.44101C37.2837 6.7733 37.4317 7.16379 37.5022 7.55998C37.9079 7.37679 38.3138 7.35256 38.5624 7.35256C38.9864 7.35256 39.5417 7.52425 39.9982 7.89513C40.4791 8.28589 40.8544 8.90251 40.8544 9.75302V10.6288Z" />
-      <path d="M2.14757 18.6093C2.14757 17.5232 1.85457 14.303 1.76246 13.2402C1.7002 12.5217 1.78665 12.1279 1.90221 11.9268C1.98693 11.7793 2.11959 11.675 2.43909 11.6536C2.66986 11.6381 2.92122 11.7039 3.10908 11.8733C3.2851 12.0321 3.48154 12.351 3.48154 12.9958L3.4828 13.0321L3.7699 17.9279C3.78023 18.104 3.86452 18.2678 4.00198 18.3785C4.13941 18.489 4.3172 18.5363 4.49143 18.5087L7.50022 18.0326L10.7449 17.6016C11.0446 17.5618 11.2728 17.313 11.2868 17.011L11.4658 13.1422L11.4674 13.1093C11.5472 11.5688 11.6226 10.1635 11.6226 9.72899C11.6226 8.51627 11.828 8.0047 12.0074 7.78952C12.1505 7.61797 12.3561 7.54259 12.7963 7.54259C12.9544 7.54259 13.0657 7.57495 13.1494 7.62384C13.2317 7.67193 13.3254 7.75811 13.4147 7.92675C13.6062 8.28821 13.7458 8.96782 13.6939 10.1549C13.6266 11.6946 13.5217 12.8449 13.4188 13.882C13.3162 14.9174 13.2139 15.8574 13.157 16.9496C13.068 18.6595 13.076 19.8382 13.146 20.6382C13.1809 21.0377 13.2327 21.3604 13.3025 21.6155C13.3686 21.8572 13.4679 22.1032 13.6405 22.2871C13.8493 22.5096 14.147 22.6158 14.4562 22.5413C14.7016 22.4822 14.8739 22.327 14.9681 22.228C15.1651 22.021 15.3043 21.7537 15.3589 21.6159C15.6764 20.8149 16.6588 18.9547 17.9886 17.9048C18.3767 17.5985 18.6593 17.5101 18.8372 17.4966C19.0049 17.484 19.1265 17.5336 19.222 17.6095C19.3273 17.6932 19.4059 17.8148 19.445 17.9298C19.4588 17.9705 19.4646 17.9996 19.4671 18.018C19.1066 18.6265 17.6767 20.8572 17.0024 23.1212C16.4999 24.8087 15.2882 26.5283 14.3835 27.2648C13.5074 27.9779 11.933 28.4199 10.1593 28.5071C8.40263 28.5934 6.59301 28.3241 5.31951 27.7533C2.85955 26.6505 2.35847 24.222 2.13397 23.1693C1.95975 22.3522 1.95643 21.4801 2.00307 20.6708C2.02634 20.2671 2.06101 19.8896 2.09129 19.5417C2.1207 19.2037 2.14756 18.877 2.14757 18.6093ZM8.03362 8.1291C8.03362 7.74995 8.13499 7.41199 8.30269 7.18593C8.45436 6.98151 8.67721 6.84011 9.0356 6.84003C9.32883 6.83998 9.52613 6.87613 9.66543 6.93552C9.79037 6.98879 9.8951 7.07147 9.99047 7.22545C10.2104 7.58065 10.3717 8.29415 10.3727 9.71571L10.2172 13.0812C10.159 14.2038 10.0983 15.4203 10.0584 16.4317L8.03362 16.7005V8.1291ZM6.78343 16.8801L4.97771 17.1659L4.73172 12.9806V9.75302C4.73173 9.3098 4.91235 9.03877 5.126 8.86518C5.36413 8.67169 5.64233 8.60243 5.77355 8.60243C6.01272 8.60244 6.25962 8.6396 6.43753 8.76589C6.5745 8.86315 6.78343 9.09313 6.78343 9.75302V16.8801ZM3.48154 10.6288C3.10762 10.4426 2.70738 10.383 2.35561 10.4066C1.71821 10.4493 1.15617 10.7159 0.818336 11.3039C0.511324 11.8383 0.447355 12.5446 0.517014 13.3483C0.613276 14.459 0.897697 17.5942 0.897697 18.6093C0.897696 18.8129 0.876556 19.084 0.846159 19.4333C0.816626 19.7726 0.77968 20.1722 0.755098 20.5987C0.706034 21.4501 0.702705 22.452 0.911293 23.4301C1.1286 24.4491 1.71704 27.5081 4.80792 28.8937C6.30992 29.5671 8.3286 29.8486 10.2206 29.7557C12.0957 29.6635 13.991 29.1962 15.1727 28.2342C16.2851 27.3286 17.6312 25.3897 18.2005 23.4782C18.8434 21.3191 20.236 19.1899 20.5835 18.5865C20.7882 18.2312 20.7241 17.8093 20.6287 17.5283C20.5211 17.2112 20.3127 16.8794 19.9995 16.6306C19.6766 16.374 19.248 16.2118 18.743 16.2499C18.2483 16.2873 17.7354 16.5123 17.2143 16.9237C15.8731 17.9825 14.8891 19.653 14.4066 20.6774C14.4016 20.6304 14.3956 20.5812 14.3911 20.5295C14.3285 19.8136 14.3176 18.7008 14.4053 17.0145C14.4603 15.9588 14.5586 15.0548 14.6627 14.0054C14.7666 12.9576 14.8741 11.7819 14.9428 10.2096C14.9977 8.95493 14.869 8.00218 14.5191 7.34181C14.3378 6.99957 14.0924 6.7272 13.7802 6.54471C13.4695 6.36312 13.1309 6.29272 12.7963 6.29272C12.3017 6.29272 11.6855 6.36238 11.1948 6.83086C11.1515 6.73779 11.1043 6.65008 11.0532 6.56748C10.8265 6.20145 10.5251 5.94302 10.1558 5.78556C9.80097 5.63425 9.41605 5.58979 9.0356 5.58984C8.27085 5.58996 7.67984 5.92747 7.29881 6.44101C7.05227 6.7733 6.9042 7.16379 6.8337 7.55998C6.428 7.37679 6.02212 7.35256 5.77355 7.35256C5.34953 7.35256 4.79423 7.52425 4.33776 7.89513C3.85686 8.28589 3.48154 8.90251 3.48154 9.75302V10.6288Z" />
-    </Glyph>
-  );
-}
+// One open hand. The OpenHands logo waves two, which at 16px is mush.
+const openHandsArt = (
+  <>
+    <g fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+      <path d="M7.5 13V7.7" />
+      <path d="M10.5 13V5.7" />
+      <path d="M13.5 13V6" />
+      <path d="M16.5 13V8" />
+      <path d="M6.1 13.6 3.5 10.7" />
+    </g>
+    <path d="M5.6 11.6h12.8v3.5a6.4 6.4 0 0 1-12.8 0z" />
+  </>
+);
 
-// Block π mark from pi.dev's favicon (background tile omitted; viewBox
-// cropped to the glyph).
-function piGlyph(size: number) {
-  return (
-    <Glyph viewBox="140 140 520 520" size={size}>
-      <path
-        fillRule="evenodd"
-        d="M165.29 165.29H517.36V400H400V517.36H282.65V634.72H165.29ZM282.65 282.65V400H400V282.65Z"
-      />
-      <path d="M517.36 400H634.72V634.72H517.36Z" />
-    </Glyph>
-  );
-}
+// A shell prompt, for harnesses this catalog has never heard of.
+const unknownArt = (
+  <g
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.6"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M4.6 6 10.6 12 4.6 18" />
+    <path d="M12.8 18h6.6" />
+  </g>
+);
 
-const SOURCE_GLYPHS: Record<TrajectorySource, (size: number) => ReactNode> = {
-  "claude-code": simpleIconGlyph(siClaudecode),
-  codex: simpleIconGlyph({ path: OPENAI_PATH }),
-  "letta-code": lettaGlyph,
-  deepagents: simpleIconGlyph(siLangchain),
-  hermes: hermesGlyph,
-  openclaw: openclawGlyph,
-  openhands: openhandsGlyph,
-  pi: piGlyph,
+const UNKNOWN_MARK: Mark = {
+  bounds: [3.27, 4.71, 17.46, 14.58],
+  weight: 0.234,
+  art: unknownArt,
+};
+
+const MARKS: Record<TrajectorySource, Mark> = {
+  "claude-code": catalogMark(siClaudecode, [-0.06, 4.44, 24.12, 15.12], 0.418),
+  codex: catalogMark({ path: OPENAI_PATH }, [0.12, -0.06, 23.76, 24.12], 0.372),
+  "letta-code": {
+    bounds: [16.24, 17.08, 190.68, 189.84],
+    weight: 0.522,
+    art: lettaArt,
+  },
+  deepagents: catalogMark(siLangchain, [3.27, -0.06, 17.46, 24.12], 0.385),
+  hermes: {
+    bounds: [2.1, 2.01, 19.62, 18.99],
+    weight: 0.462,
+    art: hermesArt,
+  },
+  openclaw: {
+    bounds: [2.01, 3, 20.07, 16.56],
+    weight: 0.491,
+    art: openClawArt,
+  },
+  openhands: {
+    bounds: [2.28, 4.44, 16.2, 17.1],
+    weight: 0.593,
+    art: openHandsArt,
+  },
+  pi: catalogMark(siPi, [-0.06, -0.06, 24.12, 24.12], 0.619),
 };
 
 export function SourceIcon({
@@ -160,11 +178,21 @@ export function SourceIcon({
   source: TrajectorySource;
   size?: number;
 }) {
-  // Data can outrun the compiled catalog (a cache written by a newer build,
-  // or a harness Trajectory adds later); those sources get the Letta mark.
-  const glyph =
-    (SOURCE_GLYPHS as Partial<Record<string, (size: number) => ReactNode>>)[
-      source
-    ] ?? lettaGlyph;
-  return <>{glyph(size)}</>;
+  // Data can outrun the compiled catalog: a cache written by a newer build, or
+  // a harness Trajectory adds later. Those sources get the neutral mark rather
+  // than another harness's.
+  const mark =
+    (MARKS as Partial<Record<string, Mark>>)[source] ?? UNKNOWN_MARK;
+  return (
+    <svg
+      viewBox={`0 0 ${GRID} ${GRID}`}
+      width={size}
+      height={size}
+      fill="currentColor"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <g transform={placement(mark)}>{mark.art}</g>
+    </svg>
+  );
 }
