@@ -50,6 +50,13 @@ import {
 } from "./lib/smartLists";
 import { SOURCES, sourceDefinition } from "./lib/sources";
 import { SourceIcon } from "./lib/sourceIcons";
+import {
+  STARRED_TRAJECTORIES_KEY,
+  loadStarredTrajectories,
+  saveStarredTrajectories,
+  trajectoryRefKey,
+  type StarredTrajectoryRef,
+} from "./lib/starredTrajectories";
 import type {
   LibraryState,
   SourceLibrary,
@@ -60,6 +67,7 @@ import type {
 
 type Theme = "dark" | "light";
 type CopyStatus = "idle" | "copied" | "error";
+type SourceView = TrajectorySource | "starred";
 const THEME_KEY = "trajectories.theme";
 const INSPECTOR_KEY = "trajectories.inspector";
 const WELCOME_KEY = "trajectories.welcomed";
@@ -77,6 +85,13 @@ const COMPACT_LAYOUT_BREAKPOINT = 980;
 const CONTENT_PANE_MIN_WIDTH = 380;
 const COMPACT_CONTENT_PANE_MIN_WIDTH = 340;
 const PANE_RESIZE_STEP = 12;
+const STARRED_SOURCE = {
+  id: "starred",
+  label: "Starred",
+  shortLabel: "Starred",
+  description: "Sessions starred in Trajectories",
+  accent: "#d6b85f",
+} as const;
 const RUNNING_IN_TAURI = "__TAURI_INTERNALS__" in window;
 // The first launch normalizes a small recent slice per source before the
 // full pass so the library is browsable within seconds instead of after a
@@ -349,6 +364,11 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [sourcesVisible, setSourcesVisible] = useState(true);
   const [sessionsVisible, setSessionsVisible] = useState(true);
+  const [showingStarred, setShowingStarred] = useState(false);
+  const [selectedStarredKey, setSelectedStarredKey] = useState<string>();
+  const [starred, setStarred] = useState<StarredTrajectoryRef[]>(
+    loadStarredTrajectories,
+  );
   const [paneWidths, setPaneWidths] = useState<PaneWidths>(initialPaneWidths);
   const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
   const [resizingPane, setResizingPane] = useState(false);
@@ -367,16 +387,15 @@ export default function App() {
   const [originalTrajectoryAvailable, setOriginalTrajectoryAvailable] =
     useState(false);
   const [copyStatus, setCopyStatus] = useState<CopyStatus>("idle");
-  const [rowCopied, setRowCopied] = useState<string | null>(null);
   const [fatalError, setFatalError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [selectedTrajectory, setSelectedTrajectory] =
     useState<StoredTrajectory | null>(null);
   const [trajectoryError, setTrajectoryError] = useState<string | null>(null);
   const [searchResult, setSearchResult] = useState<{
-    source: TrajectorySource;
+    view: SourceView;
     query: string;
-    ids: Set<string>;
+    keys: Set<string>;
   } | null>(null);
   const [searchPending, setSearchPending] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -386,9 +405,21 @@ export default function App() {
   const globalSyncRef = useRef(false);
   const copyResetTimer = useRef<number | undefined>(undefined);
   const copySequence = useRef(0);
-  const rowCopyTimer = useRef<number | undefined>(undefined);
   const skipNextSessionAutoScroll = useRef(false);
   const sessionSearchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const syncStarredState = (event: StorageEvent) => {
+      if (
+        event.key === STARRED_TRAJECTORIES_KEY ||
+        event.key === null
+      ) {
+        setStarred(loadStarredTrajectories());
+      }
+    };
+    window.addEventListener("storage", syncStarredState);
+    return () => window.removeEventListener("storage", syncStarredState);
+  }, []);
 
   const resizeSourcePane = useCallback((width: number) => {
     setPaneWidths((current) => {
@@ -571,6 +602,20 @@ export default function App() {
     };
   }, [loadAttempt, syncAll]);
 
+  const starredKeys = useMemo(
+    () => new Set(starred.map(trajectoryRefKey)),
+    [starred],
+  );
+  const starredTrajectories = useMemo(() => {
+    if (!library) return [];
+    return SOURCES.flatMap(
+      (item) => library.sources[item.id]?.trajectories ?? [],
+    )
+      .filter((trajectory) => starredKeys.has(trajectoryRefKey(trajectory)))
+      .sort((left, right) =>
+        (right.updatedAt ?? "").localeCompare(left.updatedAt ?? ""),
+      );
+  }, [library, starredKeys]);
   const visibleSources = useMemo(
     () =>
       SOURCES.filter((item) => {
@@ -584,8 +629,18 @@ export default function App() {
       }),
     [library, showUnusedAgents],
   );
+  const viewKey: SourceView = showingStarred ? "starred" : source;
+  const visibleSourceViews = useMemo<SourceView[]>(
+    () => [
+      ...(starredTrajectories.length ? (["starred"] as const) : []),
+      ...visibleSources.map((item) => item.id),
+    ],
+    [starredTrajectories.length, visibleSources],
+  );
   const sourceLibrary = library?.sources[source];
-  const trajectories = sourceLibrary?.trajectories ?? [];
+  const trajectories = showingStarred
+    ? starredTrajectories
+    : (sourceLibrary?.trajectories ?? []);
   const parsedQuery = useMemo(() => parseSessionQuery(query), [query]);
   const normalizedText = parsedQuery.text.toLowerCase();
   const queryActive = query.trim().length > 0;
@@ -598,31 +653,51 @@ export default function App() {
     }
     if (normalizedText) {
       if (
-        searchResult?.source !== source ||
+        searchResult?.view !== viewKey ||
         searchResult.query !== normalizedText
       ) {
         return [];
       }
-      list = list.filter((trajectory) => searchResult.ids.has(trajectory.id));
+      list = list.filter((trajectory) =>
+        searchResult.keys.has(trajectoryRefKey(trajectory)),
+      );
     }
     return list;
-  }, [normalizedText, parsedQuery, searchResult, source, trajectories]);
-  const filtered = useMemo(
-    () =>
-      showEmpties
-        ? matching
-        : matching.filter((trajectory) => !isEmptyTrajectory(trajectory)),
-    [matching, showEmpties],
-  );
-  const selectedId = selectedIds[source];
+  }, [normalizedText, parsedQuery, searchResult, trajectories, viewKey]);
+  const filtered = useMemo(() => {
+    const visible = showingStarred || showEmpties
+      ? matching
+      : matching.filter((trajectory) => !isEmptyTrajectory(trajectory));
+    return [...visible].sort(
+      (left, right) =>
+        Number(starredKeys.has(trajectoryRefKey(right))) -
+        Number(starredKeys.has(trajectoryRefKey(left))),
+    );
+  }, [matching, showingStarred, showEmpties, starredKeys]);
+  const selectedKey = showingStarred
+    ? selectedStarredKey
+    : selectedIds[source];
   const selectedSummary =
-    filtered.find((trajectory) => trajectory.id === selectedId) ??
+    filtered.find((trajectory) =>
+      showingStarred
+        ? trajectoryRefKey(trajectory) === selectedKey
+        : trajectory.id === selectedKey,
+    ) ??
     filtered[0];
-  const sourceInfo = sourceDefinition(source);
+  const sourceInfo = showingStarred
+    ? STARRED_SOURCE
+    : sourceDefinition(source);
+  const selectedSourceInfo = selectedSummary
+    ? sourceDefinition(selectedSummary.source)
+    : sourceDefinition(source);
+  const selectedSourceLibrary = selectedSummary
+    ? library?.sources[selectedSummary.source]
+    : undefined;
   const sessionListRef = useRef<HTMLDivElement>(null);
   const sessionItemKey = useCallback(
-    (index: number) => `${source}:${filtered[index]?.id ?? index}`,
-    [filtered, source],
+    (index: number) =>
+      `${viewKey}:${filtered[index] ? trajectoryRefKey(filtered[index]) : index}`,
+    [filtered, viewKey],
   );
   const getSessionScrollElement = useCallback(
     () => sessionListRef.current,
@@ -648,14 +723,30 @@ export default function App() {
     setSearchPending(true);
     setSearchError(null);
     const timer = window.setTimeout(() => {
-      void backend
-        .searchTrajectories(source, normalizedText)
-        .then((ids) => {
+      const searchedSources = showingStarred
+        ? [...new Set(starredTrajectories.map((item) => item.source))]
+        : [source];
+      void Promise.all(
+        searchedSources.map(async (searchedSource) => ({
+          source: searchedSource,
+          ids: await backend.searchTrajectories(
+            searchedSource,
+            normalizedText,
+          ),
+        })),
+      )
+        .then((results) => {
           if (!active) return;
           setSearchResult({
-            source,
+            view: viewKey,
             query: normalizedText,
-            ids: new Set(ids),
+            keys: new Set(
+              results.flatMap((result) =>
+                result.ids.map((id) =>
+                  trajectoryRefKey({ source: result.source, id }),
+                ),
+              ),
+            ),
           });
         })
         .catch((error) => {
@@ -669,7 +760,14 @@ export default function App() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [normalizedText, source, sourceLibrary?.syncedAt]);
+  }, [
+    normalizedText,
+    showingStarred,
+    source,
+    sourceLibrary?.syncedAt,
+    starredTrajectories,
+    viewKey,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -684,13 +782,16 @@ export default function App() {
     // selected session clears the pane, so open disclosures and the scroll
     // position survive an automatic sync of the visible source.
     const summaryId = selectedSummary.id;
+    const summarySource = selectedSummary.source;
     setSelectedTrajectory((current) =>
-      current && current.id === summaryId && current.source === source
+      current &&
+      current.id === summaryId &&
+      current.source === summarySource
         ? current
         : null,
     );
     void backend
-      .loadTrajectory(source, summaryId)
+      .loadTrajectory(summarySource, summaryId)
       .then((trajectory) => {
         if (!active) return;
         if (trajectory) {
@@ -708,7 +809,11 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [selectedSummary?.id, source, sourceLibrary?.syncedAt]);
+  }, [
+    selectedSourceLibrary?.syncedAt,
+    selectedSummary?.id,
+    selectedSummary?.source,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -738,16 +843,21 @@ export default function App() {
   useEffect(() => {
     setQuery(pendingQueryRef.current ?? "");
     pendingQueryRef.current = null;
-  }, [source]);
+  }, [viewKey]);
 
   useEffect(() => {
+    if (showingStarred) {
+      if (starredTrajectories.length) return;
+      setShowingStarred(false);
+      return;
+    }
     if (visibleSources.some((item) => item.id === source)) return;
     const firstVisible = visibleSources[0];
     if (firstVisible) {
       setSource(firstVisible.id);
       setSessionsVisible(true);
     }
-  }, [source, visibleSources]);
+  }, [showingStarred, source, starredTrajectories.length, visibleSources]);
 
   useEffect(() => {
     const cycleSource = (event: KeyboardEvent) => {
@@ -756,28 +866,31 @@ export default function App() {
         !event.ctrlKey ||
         event.metaKey ||
         event.altKey ||
-        visibleSources.length < 2
+        visibleSourceViews.length < 2
       ) {
         return;
       }
-      const currentIndex = visibleSources.findIndex(
-        (item) => item.id === source,
-      );
+      const currentIndex = visibleSourceViews.indexOf(viewKey);
       if (currentIndex < 0) return;
       event.preventDefault();
       const direction = event.shiftKey ? -1 : 1;
       const nextIndex =
-        (currentIndex + direction + visibleSources.length) %
-        visibleSources.length;
-      const nextSource = visibleSources[nextIndex];
-      if (nextSource) {
-        setSource(nextSource.id);
+        (currentIndex + direction + visibleSourceViews.length) %
+        visibleSourceViews.length;
+      const nextView = visibleSourceViews[nextIndex];
+      if (nextView) {
+        if (nextView === "starred") {
+          setShowingStarred(true);
+        } else {
+          setShowingStarred(false);
+          setSource(nextView);
+        }
         setSessionsVisible(true);
       }
     };
     window.addEventListener("keydown", cycleSource);
     return () => window.removeEventListener("keydown", cycleSource);
-  }, [source, visibleSources]);
+  }, [viewKey, visibleSourceViews]);
 
   useEffect(() => {
     const focusSessionSearch = (event: KeyboardEvent) => {
@@ -867,11 +980,15 @@ export default function App() {
 
   useEffect(() => {
     trajectoryScrollElement?.scrollTo({ top: 0 });
-  }, [source, selectedTrajectory?.id, trajectoryScrollElement]);
+  }, [
+    selectedTrajectory?.id,
+    selectedTrajectory?.source,
+    trajectoryScrollElement,
+  ]);
 
   useEffect(() => {
     setTrajectoryFindOpen(false);
-  }, [source, selectedSummary?.id]);
+  }, [selectedSummary?.id, selectedSummary?.source, viewKey]);
 
   useEffect(() => {
     copySequence.current += 1;
@@ -880,7 +997,7 @@ export default function App() {
       copyResetTimer.current = undefined;
     }
     setCopyStatus("idle");
-  }, [source, selectedSummary?.id]);
+  }, [selectedSummary?.id, selectedSummary?.source, viewKey]);
 
   useEffect(
     () => () => {
@@ -888,16 +1005,13 @@ export default function App() {
       if (copyResetTimer.current !== undefined) {
         window.clearTimeout(copyResetTimer.current);
       }
-      if (rowCopyTimer.current !== undefined) {
-        window.clearTimeout(rowCopyTimer.current);
-      }
     },
     [],
   );
 
   useEffect(() => {
     sessionVirtualizer.measure();
-  }, [source]);
+  }, [viewKey]);
 
   useEffect(() => {
     if (skipNextSessionAutoScroll.current) {
@@ -905,14 +1019,23 @@ export default function App() {
       return;
     }
     const selectedIndex = filtered.findIndex(
-      (trajectory) => trajectory.id === selectedSummary?.id,
+      (trajectory) =>
+        selectedSummary &&
+        trajectoryRefKey(trajectory) === trajectoryRefKey(selectedSummary),
     );
     if (selectedIndex >= 0) {
       sessionVirtualizer.scrollToIndex(selectedIndex, { align: "start" });
     } else {
       sessionListRef.current?.scrollTo({ top: 0 });
     }
-  }, [normalizedText, searchResult, selectedSummary?.id, source]);
+  }, [
+    filtered,
+    normalizedText,
+    searchResult,
+    selectedSummary?.id,
+    selectedSummary?.source,
+    viewKey,
+  ]);
 
   // Smart-list counts: structural filters resolve against cached summaries;
   // free text goes through the same full-text index the list search uses.
@@ -955,15 +1078,43 @@ export default function App() {
   }, [library, smartLists]);
 
   const selectSource = (next: TrajectorySource) => {
+    setShowingStarred(false);
     setSource(next);
     setSessionsVisible(true);
   };
 
+  const selectStarred = () => {
+    setShowingStarred(true);
+    setQuery("");
+    setSessionsVisible(true);
+  };
+
   const selectTrajectory = (trajectory: TrajectorySummary) => {
-    if (trajectory.id !== selectedSummary?.id) {
+    if (
+      !selectedSummary ||
+      trajectoryRefKey(trajectory) !== trajectoryRefKey(selectedSummary)
+    ) {
       skipNextSessionAutoScroll.current = true;
     }
-    setSelectedIds((current) => ({ ...current, [source]: trajectory.id }));
+    if (showingStarred) {
+      setSelectedStarredKey(trajectoryRefKey(trajectory));
+    } else {
+      setSelectedIds((current) => ({
+        ...current,
+        [trajectory.source]: trajectory.id,
+      }));
+    }
+  };
+
+  const toggleStarred = (trajectory: TrajectorySummary) => {
+    const key = trajectoryRefKey(trajectory);
+    setStarred((current) => {
+      const next = current.some((item) => trajectoryRefKey(item) === key)
+        ? current.filter((item) => trajectoryRefKey(item) !== key)
+        : [...current, { source: trajectory.source, id: trajectory.id }];
+      saveStarredTrajectories(next);
+      return next;
+    });
   };
 
   const focusSessionRow = (index: number) => {
@@ -1026,23 +1177,6 @@ export default function App() {
     }, 1600);
   };
 
-  const copyRowTrajectory = async (trajectory: TrajectorySummary) => {
-    try {
-      const stored = await backend.loadTrajectory(source, trajectory.id);
-      if (!stored || !navigator.clipboard?.writeText) return;
-      await navigator.clipboard.writeText(
-        JSON.stringify(stored.records, null, 2),
-      );
-      setRowCopied(trajectory.id);
-      if (rowCopyTimer.current !== undefined) {
-        window.clearTimeout(rowCopyTimer.current);
-      }
-      rowCopyTimer.current = window.setTimeout(() => setRowCopied(null), 1400);
-    } catch {
-      // Row-level copy is a convenience; failures stay quiet.
-    }
-  };
-
   const revealSelected = () => {
     if (!selectedSummary?.path) return;
     void revealItemInDir(selectedSummary.path).catch(() => {
@@ -1060,12 +1194,14 @@ export default function App() {
     setWelcomeVisible(false);
   };
 
-  const currentSearchSaved = smartLists.some(
-    (list) => list.source === source && list.query === query.trim(),
-  );
+  const currentSearchSaved =
+    !showingStarred &&
+    smartLists.some(
+      (list) => list.source === source && list.query === query.trim(),
+    );
   const saveCurrentSearch = () => {
     const trimmed = query.trim();
-    if (!trimmed || currentSearchSaved) return;
+    if (showingStarred || !trimmed || currentSearchSaved) return;
     const next = [
       ...smartLists,
       {
@@ -1084,7 +1220,8 @@ export default function App() {
     saveSmartLists(next);
   };
   const openSmartList = (list: SmartList) => {
-    if (list.source === source) {
+    setShowingStarred(false);
+    if (!showingStarred && list.source === source) {
       setQuery(list.query);
     } else {
       // Applied by the source-change effect that otherwise clears the query.
@@ -1093,9 +1230,14 @@ export default function App() {
     }
     setSessionsVisible(true);
   };
-  const activeSmartList = smartLists.find(
-    (list) => list.source === source && list.query === query.trim() && query.trim(),
-  );
+  const activeSmartList = showingStarred
+    ? undefined
+    : smartLists.find(
+        (list) =>
+          list.source === source &&
+          list.query === query.trim() &&
+          query.trim(),
+      );
 
   const paletteSessions = useMemo<PaletteSession[]>(() => {
     if (!library) return [];
@@ -1112,10 +1254,16 @@ export default function App() {
           dateLabel: formatSessionDate(summary.updatedAt),
           updatedAt: summary.updatedAt,
         }));
-    }).sort((left, right) =>
-      (right.updatedAt ?? "").localeCompare(left.updatedAt ?? ""),
-    );
-  }, [library]);
+    }).sort((left, right) => {
+      const starOrder =
+        Number(starredKeys.has(trajectoryRefKey(right))) -
+        Number(starredKeys.has(trajectoryRefKey(left)));
+      return (
+        starOrder ||
+        (right.updatedAt ?? "").localeCompare(left.updatedAt ?? "")
+      );
+    });
+  }, [library, starredKeys]);
 
   const paletteActions: PaletteAction[] = (() => {
     const actions: PaletteAction[] = [
@@ -1125,11 +1273,15 @@ export default function App() {
         hint: "⌘N",
         run: () => void backend.openMainWindow(),
       },
-      {
+    ];
+    if (!showingStarred) {
+      actions.push({
         id: "refresh-source",
         label: `Refresh ${sourceInfo.label}`,
         run: () => void syncOne(source),
-      },
+      });
+    }
+    actions.push(
       {
         id: "refresh-all",
         label: "Refresh every agent",
@@ -1151,7 +1303,7 @@ export default function App() {
         label: showEmpties ? "Hide empty sessions" : "Show empty sessions",
         run: () => setShowEmpties((value) => !value),
       },
-    ];
+    );
     if (selectedTrajectory) {
       actions.push({
         id: "copy-json",
@@ -1347,9 +1499,36 @@ export default function App() {
               </button>
             </div>
             <div className="source-tabs">
+              {starredTrajectories.length ? (
+                <div
+                  className={`source-tab ${
+                    showingStarred ? "selected" : ""
+                  }`}
+                  style={
+                    { "--source-accent": STARRED_SOURCE.accent } as CSSProperties
+                  }
+                >
+                  <button
+                    className="source-select"
+                    aria-current={showingStarred ? "page" : undefined}
+                    onClick={selectStarred}
+                  >
+                    <span className="source-mark" data-source="starred">
+                      <Star size={16} />
+                    </span>
+                    <span className="source-name">Starred</span>
+                    <span className="source-count">
+                      {starredTrajectories.length.toLocaleString()}
+                    </span>
+                  </button>
+                </div>
+              ) : null}
               {visibleSources.map((item) => {
                 const current = library?.sources[item.id];
-                const active = item.id === source && !activeSmartList;
+                const active =
+                  !showingStarred &&
+                  item.id === source &&
+                  !activeSmartList;
                 const isSyncing = syncing.has(item.id);
                 return (
                   <div
@@ -1400,7 +1579,9 @@ export default function App() {
                 <div className="source-tabs smart-lists">
                   {smartLists.map((list) => {
                     const active =
-                      list.source === source && list.query === query.trim();
+                      !showingStarred &&
+                      list.source === source &&
+                      list.query === query.trim();
                     const count = smartListCounts[list.id];
                     return (
                       <div
@@ -1480,31 +1661,35 @@ export default function App() {
           <div className="pane-heading session-heading">
             <div className="heading-title-row sidebar-heading-row">
               <h1>{sourceInfo.label}</h1>
-              <div className="source-sync-controls">
-                {sourceLibrary?.syncedAt ? (
-                  <time
-                    className="source-sync-state"
-                    dateTime={sourceLibrary.syncedAt}
-                    title={`Last refreshed ${new Date(
-                      sourceLibrary.syncedAt,
-                    ).toLocaleString()}`}
+              {!showingStarred ? (
+                <div className="source-sync-controls">
+                  {sourceLibrary?.syncedAt ? (
+                    <time
+                      className="source-sync-state"
+                      dateTime={sourceLibrary.syncedAt}
+                      title={`Last refreshed ${new Date(
+                        sourceLibrary.syncedAt,
+                      ).toLocaleString()}`}
+                    >
+                      {syncing.has(source)
+                        ? "Still importing…"
+                        : `Updated ${formatSessionDate(
+                            sourceLibrary.syncedAt,
+                          )}`}
+                    </time>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="header-action header-icon-action"
+                    aria-label={`Refresh ${sourceInfo.label} sessions`}
+                    title={`Refresh ${sourceInfo.label} sessions`}
+                    disabled={globalSync || syncing.has(source)}
+                    onClick={() => void syncOne(source)}
                   >
-                    {syncing.has(source)
-                      ? "Still importing…"
-                      : `Updated ${formatSessionDate(sourceLibrary.syncedAt)}`}
-                  </time>
-                ) : null}
-                <button
-                  type="button"
-                  className="header-action header-icon-action"
-                  aria-label={`Refresh ${sourceInfo.label} sessions`}
-                  title={`Refresh ${sourceInfo.label} sessions`}
-                  disabled={globalSync || syncing.has(source)}
-                  onClick={() => void syncOne(source)}
-                >
-                  <RefreshCw size={13} />
-                </button>
-              </div>
+                    <RefreshCw size={13} />
+                  </button>
+                </div>
+              ) : null}
             </div>
             <label className="search-field">
               <Search size={13} aria-hidden="true" />
@@ -1514,15 +1699,21 @@ export default function App() {
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={
-                  sourceLibrary
-                    ? `Search ${sourceLibrary.trajectories.length.toLocaleString()}${
-                        sourceLibrary.complete ? "" : " cached"
-                      } ${
-                        sourceLibrary.trajectories.length === 1
+                  showingStarred
+                    ? `Search ${starredTrajectories.length.toLocaleString()} starred ${
+                        starredTrajectories.length === 1
                           ? "session"
                           : "sessions"
                       }`
-                    : "Search sessions"
+                    : sourceLibrary
+                      ? `Search ${sourceLibrary.trajectories.length.toLocaleString()}${
+                          sourceLibrary.complete ? "" : " cached"
+                        } ${
+                          sourceLibrary.trajectories.length === 1
+                            ? "session"
+                            : "sessions"
+                        }`
+                      : "Search sessions"
                 }
                 aria-label="Search sessions"
                 title="Search sessions (⌘⇧F) — try model: or project:"
@@ -1545,7 +1736,7 @@ export default function App() {
                   {trajectories.length.toLocaleString()} session
                   {trajectories.length === 1 ? "" : "s"}
                 </span>
-                {!currentSearchSaved ? (
+                {!showingStarred && !currentSearchSaved ? (
                   <button
                     type="button"
                     className="filter-save"
@@ -1555,9 +1746,9 @@ export default function App() {
                     <Star size={11} />
                     Save search
                   </button>
-                ) : (
+                ) : !showingStarred ? (
                   <span className="filter-saved">Saved</span>
-                )}
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -1569,7 +1760,7 @@ export default function App() {
               </div>
             ) : null}
 
-            {sourceLibrary?.error ? (
+            {!showingStarred && sourceLibrary?.error ? (
               <div className="source-error-banner" role="alert">
                 <span>{sourceLibrary.error}</span>
                 <button
@@ -1590,7 +1781,7 @@ export default function App() {
             aria-busy={
               searchPending ||
               (!library && fatalError === null) ||
-              syncing.has(source)
+              (!showingStarred && syncing.has(source))
             }
           >
             {fatalError ? (
@@ -1604,7 +1795,8 @@ export default function App() {
                   Try again
                 </button>
               </div>
-            ) : !library || (syncing.has(source) && !sourceLibrary) ? (
+            ) : !library ||
+              (!showingStarred && syncing.has(source) && !sourceLibrary) ? (
               <div className="pane-empty">
                 <Spinner size={18} />
                 <strong>Finding local sessions…</strong>
@@ -1630,8 +1822,14 @@ export default function App() {
                   {sessionVirtualizer.getVirtualItems().map((virtualRow) => {
                     const trajectory = filtered[virtualRow.index];
                     if (!trajectory) return null;
-                    const active = trajectory.id === selectedSummary?.id;
+                    const active =
+                      selectedSummary !== undefined &&
+                      trajectoryRefKey(trajectory) ===
+                        trajectoryRefKey(selectedSummary);
                     const empty = isEmptyTrajectory(trajectory);
+                    const trajectoryStarred = starredKeys.has(
+                      trajectoryRefKey(trajectory),
+                    );
                     const model = cleanModelName(trajectory.model);
                     const project = projectName(trajectory);
                     return (
@@ -1665,6 +1863,9 @@ export default function App() {
                             <span className="session-row-facts">
                               <DotSeparated>
                                 {[
+                                  showingStarred
+                                    ? sourceDefinition(trajectory.source).label
+                                    : null,
                                   project,
                                   model,
                                   trajectory.syncError && !empty
@@ -1678,28 +1879,30 @@ export default function App() {
                             </time>
                           </span>
                         </button>
-                        {!empty ? (
-                          <button
-                            type="button"
-                            className={`row-copy${
-                              rowCopied === trajectory.id ? " is-copied" : ""
-                            }`}
-                            aria-label={`Copy ${trajectoryTitle(
-                              trajectory,
-                            )} as JSON`}
-                            title="Copy session as JSON"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void copyRowTrajectory(trajectory);
-                            }}
-                          >
-                            {rowCopied === trajectory.id ? (
-                              <Check size={12} />
-                            ) : (
-                              <Copy size={12} />
-                            )}
-                          </button>
-                        ) : null}
+                        <button
+                          type="button"
+                          className={`row-star${
+                            trajectoryStarred ? " is-starred" : ""
+                          }`}
+                          aria-label={`${
+                            trajectoryStarred ? "Unstar" : "Star"
+                          } ${trajectoryTitle(trajectory)}`}
+                          aria-pressed={trajectoryStarred}
+                          title={
+                            trajectoryStarred
+                              ? "Remove from Starred"
+                              : "Add to Starred"
+                          }
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            toggleStarred(trajectory);
+                          }}
+                        >
+                          <Star
+                            size={12}
+                            fill={trajectoryStarred ? "currentColor" : "none"}
+                          />
+                        </button>
                       </div>
                     );
                   })}
@@ -1707,7 +1910,13 @@ export default function App() {
               </>
             ) : (
               <div className="pane-empty">
-                {queryActive ? <Search size={20} /> : <SourceIcon source={source} size={22} />}
+                {queryActive ? (
+                  <Search size={20} />
+                ) : showingStarred ? (
+                  <Star size={22} />
+                ) : (
+                  <SourceIcon source={source} size={22} />
+                )}
                 <strong>
                   {queryActive ? "No matching sessions" : `No ${sourceInfo.label} sessions`}
                 </strong>
@@ -1774,10 +1983,12 @@ export default function App() {
                     <span
                       className="content-source-mark"
                       style={
-                        { "--source-accent": sourceInfo.accent } as CSSProperties
+                        {
+                          "--source-accent": selectedSourceInfo.accent,
+                        } as CSSProperties
                       }
                     >
-                      <SourceIcon source={source} size={14} />
+                      <SourceIcon source={selectedSummary.source} size={14} />
                     </span>
                     <div>
                       <h2>{trajectoryTitle(selectedSummary)}</h2>
@@ -1806,7 +2017,7 @@ export default function App() {
                                 formatDuration(stats.durationMs),
                               ]
                             : [
-                                sourceInfo.label,
+                                selectedSourceInfo.label,
                                 <time dateTime={selectedSummary.updatedAt}>
                                   Last updated{" "}
                                   {formatSessionDate(selectedSummary.updatedAt)}
@@ -1846,7 +2057,7 @@ export default function App() {
                   root={trajectoryScrollElement}
                   resetKey={
                     selectedSummary
-                      ? `${source}:${selectedSummary.id}`
+                      ? trajectoryRefKey(selectedSummary)
                       : undefined
                   }
                   onOpenChange={setTrajectoryFindOpen}
@@ -1863,9 +2074,9 @@ export default function App() {
                     </div>
                   ) : selectedTrajectory ? (
                     <TrajectoryRenderer
-                      key={`${source}:${selectedTrajectory.id}`}
+                      key={trajectoryRefKey(selectedTrajectory)}
                       trajectory={selectedTrajectory}
-                      assistantLabel={sourceInfo.label}
+                      assistantLabel={selectedSourceInfo.label}
                       chrome="minimal"
                       onOpenUrl={RUNNING_IN_TAURI ? openUrl : undefined}
                       scrollElement={
@@ -1886,7 +2097,7 @@ export default function App() {
                 <Inspector
                   summary={selectedSummary}
                   trajectory={selectedTrajectory}
-                  sourceLabel={sourceInfo.label}
+                  sourceLabel={selectedSourceInfo.label}
                   canReveal={canReveal}
                   onReveal={revealSelected}
                   originalTrajectoryAvailable={originalTrajectoryAvailable}
@@ -1939,11 +2150,12 @@ export default function App() {
         onOpenSession={(session) => {
           // An active search filter could hide the chosen session, which
           // would silently select the first visible row instead.
-          if (session.source === source) {
+          if (!showingStarred && session.source === source) {
             setQuery("");
           } else {
             setSource(session.source);
           }
+          setShowingStarred(false);
           setSessionsVisible(true);
           setSelectedIds((current) => ({
             ...current,

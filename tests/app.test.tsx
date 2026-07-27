@@ -8,6 +8,7 @@ import type {
   TrajectorySource,
   TrajectorySummary,
 } from "../src/types";
+import { STARRED_TRAJECTORIES_KEY } from "../src/lib/starredTrajectories";
 
 function summary(id: string, title: string): TrajectorySummary {
   return {
@@ -389,6 +390,72 @@ test("search uses backend results without replacing the saved selection", async 
     await testing.screen.findByRole("heading", { name: first.title });
     assert.equal(dom.window.document.activeElement, firstTrajectoryButton);
     assert.ok(listScrolls.length > 0);
+
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: "Star Empty session" }),
+    );
+    await testing.screen.findByRole("button", {
+      name: "Unstar Empty session",
+    });
+    assert.match(
+      dom.window.document.querySelector(".session-row")?.textContent ?? "",
+      /^Empty session/,
+    );
+    const primarySourceTabs =
+      dom.window.document.querySelector(".source-tabs");
+    assert.match(
+      primarySourceTabs?.querySelector(".source-select")?.textContent ?? "",
+      /^Starred/,
+    );
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: /^Starred/ }),
+    );
+    await testing.screen.findByRole("heading", { name: "Starred" });
+    assert.equal(
+      testing.screen.queryByRole("button", {
+        name: "Refresh Starred sessions",
+      }),
+      null,
+    );
+    assert.deepEqual(
+      JSON.parse(
+        dom.window.localStorage.getItem(STARRED_TRAJECTORIES_KEY) ?? "[]",
+      ),
+      [{ source: "claude-code", id: second.id }],
+    );
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: "Unstar Empty session" }),
+    );
+    await testing.waitFor(() =>
+      assert.equal(
+        testing.screen.queryByRole("button", { name: /^Starred/ }),
+        null,
+      ),
+    );
+    await testing.screen.findByRole("heading", { name: "Claude Code" });
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: "Star First trajectory" }),
+    );
+    await testing.screen.findByRole("button", {
+      name: "Unstar First trajectory",
+    });
+    testing.act(() => {
+      dom.window.localStorage.removeItem(STARRED_TRAJECTORIES_KEY);
+      dom.window.dispatchEvent(
+        new dom.window.StorageEvent("storage", { key: null }),
+      );
+    });
+    await testing.waitFor(() => {
+      assert.equal(
+        testing.screen.queryByRole("button", { name: /^Starred/ }),
+        null,
+      );
+      assert.ok(
+        testing.screen.getByRole("button", {
+          name: "Star First trajectory",
+        }),
+      );
+    });
 
     testing.fireEvent.keyDown(dom.window.document.body, {
       key: "f",

@@ -841,8 +841,8 @@ button:disabled {
   color: var(--subtle);
 }
 
-/* Row verbs surface on hover, where the timestamp sits. */
-.row-copy {
+/* Row starring surfaces on hover and remains visible when active. */
+.row-star {
   position: absolute;
   top: 50%;
   right: 9px;
@@ -861,26 +861,26 @@ button:disabled {
   cursor: pointer;
 }
 
-.session-virtual-item:hover .row-copy,
-.row-copy:focus-visible,
-.row-copy.is-copied {
+.session-virtual-item:hover .row-star,
+.row-star:focus-visible,
+.row-star.is-starred {
   opacity: 1;
 }
 
 /* Only rows that actually have a hover action trade their timestamp for it. */
-.session-virtual-item:has(.row-copy):hover .session-row-meta time {
+.session-virtual-item:has(.row-star):hover .session-row-meta time {
   opacity: 0;
 }
 
-.row-copy:hover {
+.row-star:hover {
   color: var(--text);
 }
 
-.row-copy.is-copied {
+.row-star.is-starred {
   color: var(--accent);
 }
 
-.session-virtual-item:has(.session-row.selected) .row-copy {
+.session-virtual-item:has(.session-row.selected) .row-star {
   color: color-mix(in srgb, var(--selection-strong-fg) 82%, transparent);
   background: var(--selection-strong);
   box-shadow: 0 0 0 1px
