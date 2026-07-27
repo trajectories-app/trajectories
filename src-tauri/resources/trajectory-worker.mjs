@@ -2677,7 +2677,7 @@ var FILE_SOURCES = /* @__PURE__ */ new Set([
   "openclaw",
   "pi"
 ]);
-var NORMALIZER_CACHE_VERSION = 3;
+var NORMALIZER_CACHE_VERSION = 4;
 var DEEP_AGENTS_DEPENDENCY_PROBE = [
   "from langchain_core.messages import AIMessage, HumanMessage, ToolMessage",
   "from langgraph.checkpoint.sqlite import SqliteSaver",
@@ -2758,7 +2758,7 @@ async function streamSource(source, limit, known, emit, dependencies = (
         kind: "complete",
         source,
         syncedAt,
-        complete: true
+        complete: false
       };
       await emit(footer2);
       return footer2;
@@ -2895,7 +2895,7 @@ function assembleOpenHandsEvents(directory) {
   const seen = /* @__PURE__ */ new Set();
   return events.filter((event) => {
     if (!event || typeof event !== "object") return false;
-    const id = typeof event.id === "string" ? event.id : void 0;
+    const id = typeof event.id === "string" ? event.id : typeof event.id === "number" ? String(event.id) : void 0;
     if (!id || seen.has(id)) return false;
     seen.add(id);
     return true;
