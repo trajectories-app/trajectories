@@ -5,6 +5,7 @@ import type {
   TrajectoryStats,
   TrajectoryTimelineItem,
   TrajectoryToolRecord,
+  TrajectoryViewItem,
 } from "./types";
 
 export function trajectoryMeta(
@@ -139,6 +140,48 @@ export function buildTrajectoryTimeline(
     coalesced.push(item);
     return coalesced;
   }, []);
+}
+
+function itemStartTimestamp(item: TrajectoryViewItem): string | undefined {
+  return item.type === "tools" ? item.tools[0]?.timestamp : item.timestamp;
+}
+
+/**
+ * The reading-order timeline: consecutive tool calls collapse into one
+ * activity cluster and reasoning items learn how long they lasted, so the
+ * renderer can present "Thought for 12s" and "Read 3 files" instead of a
+ * flat run of records.
+ */
+export function buildTrajectoryViewTimeline(
+  records: TrajectoryRecord[],
+): TrajectoryViewItem[] {
+  const view: TrajectoryViewItem[] = [];
+  for (const item of buildTrajectoryTimeline(records)) {
+    if (item.type === "tool") {
+      const previous = view.at(-1);
+      if (previous?.type === "tools") {
+        previous.tools.push(item);
+      } else {
+        view.push({ type: "tools", key: `tools-${item.key}`, tools: [item] });
+      }
+      continue;
+    }
+    view.push(item);
+  }
+  view.forEach((item, index) => {
+    if (item.type !== "reasoning") return;
+    const started = Date.parse(item.timestamp);
+    const nextTimestamp = itemStartTimestamp(view[index + 1] ?? item);
+    const ended = nextTimestamp ? Date.parse(nextTimestamp) : Number.NaN;
+    if (Number.isNaN(started) || Number.isNaN(ended)) return;
+    const duration = ended - started;
+    // Bound the estimate: interpolated or reordered timestamps should not
+    // produce "Thought for 3h" on a five-minute session.
+    if (duration > 0 && duration < 30 * 60 * 1000) {
+      item.durationMs = duration;
+    }
+  });
+  return view;
 }
 
 export function trajectoryStats(records: TrajectoryRecord[]): TrajectoryStats {

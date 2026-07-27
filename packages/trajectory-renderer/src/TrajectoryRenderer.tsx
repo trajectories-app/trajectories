@@ -1,16 +1,24 @@
 import {
   AlertTriangle,
+  Bot,
   Box,
-  Brain,
   ChevronDown,
   ChevronRight,
   ChevronUp,
   Clock3,
   Code2,
+  FileText,
+  Folder,
   GitBranch,
+  Globe,
   HardDrive,
   MessageSquare,
+  Pencil,
+  Search,
+  Sparkles,
+  Terminal,
   Wrench,
+  type LucideIcon,
 } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
@@ -22,22 +30,40 @@ import {
   type ReactNode,
 } from "react";
 import {
-  buildTrajectoryTimeline,
+  buildTrajectoryViewTimeline,
   trajectoryMeta,
   trajectoryStats,
 } from "./model";
+import {
+  clusterDurationMs,
+  clusterTitle,
+  formatShortDuration,
+  toolAction,
+  type ToolAction,
+  type ToolActionKind,
+} from "./summaries";
 import { MessageContent } from "./MessageContent";
 import { TrajectoryMarkdown } from "./TrajectoryMarkdown";
 import type {
+  MessageTimelineItem,
+  ReasoningTimelineItem,
   RenderableTrajectory,
+  ToolGroupTimelineItem,
   ToolTimelineItem,
-  TrajectoryTimelineItem,
+  TrajectoryViewItem,
 } from "./types";
 
 export interface TrajectoryRendererProps {
   trajectory: RenderableTrajectory;
   assistantLabel?: string;
   className?: string;
+  /**
+   * "full" renders the overview card, diagnostics, and raw disclosures the
+   * standalone renderer ships with; "minimal" renders only the conversation
+   * so a host application can present metadata elsewhere (for example in an
+   * inspector panel).
+   */
+  chrome?: "full" | "minimal";
   originalTrajectory?: string;
   loadOriginalTrajectory?: () => Promise<string | null>;
   onOpenUrl?: (url: string) => void | Promise<void>;
@@ -45,6 +71,18 @@ export interface TrajectoryRendererProps {
   onMetadataCollapsedChange?: (collapsed: boolean) => void;
   scrollElement?: HTMLElement | null;
 }
+
+const ACTION_ICONS: Record<ToolActionKind, LucideIcon> = {
+  read: FileText,
+  write: FileText,
+  edit: Pencil,
+  run: Terminal,
+  search: Search,
+  fetch: Globe,
+  list: Folder,
+  agent: Bot,
+  other: Wrench,
+};
 
 function formatBytes(bytes: number | undefined) {
   if (bytes === undefined) return undefined;
@@ -171,7 +209,7 @@ function Metadata({
         <Wrench size={13} /> {stats.toolCalls} tool calls
       </span>
       <span>
-        <Brain size={13} /> {stats.reasoningSteps} reasoning steps
+        <Sparkles size={13} /> {stats.reasoningSteps} reasoning steps
       </span>
       {stats.startedAt ? (
         <span>
@@ -220,7 +258,55 @@ function Metadata({
   );
 }
 
-function ToolActivity({
+function ClampedPre({
+  text,
+  className,
+  maxLines = 14,
+}: {
+  text: string;
+  className?: string;
+  maxLines?: number;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const lines = useMemo(() => text.split("\n"), [text]);
+  const clamped = !expanded && lines.length > maxLines + 6;
+  const shown = clamped ? lines.slice(0, maxLines).join("\n") : text;
+  return (
+    <>
+      <pre className={className}>{shown}</pre>
+      {clamped ? (
+        <button
+          type="button"
+          className="trj-fold"
+          onClick={() => setExpanded(true)}
+        >
+          Show {(lines.length - maxLines).toLocaleString()} more lines
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+function DiffBlock({ diff }: { diff: NonNullable<ToolAction["diff"]> }) {
+  return (
+    <div className="trj-diff">
+      {diff.removed.map((line, index) => (
+        <span key={`del-${index}`} className="trj-diff-line is-del">
+          <span aria-hidden="true">−</span>
+          {line}
+        </span>
+      ))}
+      {diff.added.map((line, index) => (
+        <span key={`add-${index}`} className="trj-diff-line is-add">
+          <span aria-hidden="true">+</span>
+          {line}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function ToolActionRow({
   item,
   expanded,
   onExpandedChange,
@@ -229,40 +315,41 @@ function ToolActivity({
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
 }) {
-  const summary = toolSummary(item);
+  const action = toolAction(item);
+  const Icon = ACTION_ICONS[action.kind];
   return (
     <Disclosure
-      className={`trj-activity trj-tool${item.orphaned ? " is-orphaned" : ""}`}
+      className={`trj-activity trj-action${item.orphaned ? " is-orphaned" : ""}`}
       summary={
         <>
           <ChevronRight size={13} className="trj-chevron" />
-          <Wrench size={13} />
-          <span className="trj-activity-title">{summary}</span>
-          <span className="trj-activity-meta">
-            {item.result === undefined
-              ? "no result"
-              : `${item.result.length.toLocaleString()} chars`}
+          <Icon size={13} className="trj-action-icon" />
+          <span className="trj-activity-title" title={action.detail}>
+            {action.label}
           </span>
+          <span className="trj-activity-meta">{action.resultMeta}</span>
         </>
       }
       renderBody={() => (
-        <>
-          {item.args !== undefined ? (
+        <div className="trj-action-body">
+          {action.diff ? (
+            <DiffBlock diff={action.diff} />
+          ) : item.args !== undefined ? (
             <div className="trj-payload">
               <span>Input</span>
-              <pre>{serializeValue(item.args)}</pre>
+              <ClampedPre text={serializeValue(item.args)} />
             </div>
           ) : null}
           {item.result !== undefined ? (
             <div className="trj-payload">
               <span>Result</span>
-              <pre>{item.result}</pre>
+              <ClampedPre text={item.result} />
             </div>
           ) : null}
           <div className="trj-record-time">
-            {formatTimestamp(item.timestamp)}
+            {item.name} · {formatTimestamp(item.timestamp)}
           </div>
-        </>
+        </div>
       )}
       expanded={expanded}
       onExpandedChange={onExpandedChange}
@@ -270,17 +357,98 @@ function ToolActivity({
   );
 }
 
-function toolSummary(item: ToolTimelineItem) {
-  const args =
-    item.args && typeof item.args === "object" && !Array.isArray(item.args)
-      ? (item.args as Record<string, unknown>)
-      : undefined;
-  const candidate = args?.cmd ?? args?.command ?? args?.file_path ?? args?.path;
-  return typeof candidate === "string" && candidate
-    ? `${item.name} ${candidate}`
-    : item.orphaned
-      ? `Unmatched result · ${item.id}`
-      : item.name;
+function ToolCluster({
+  item,
+  itemKey,
+  expandedKeys,
+  setExpanded,
+}: {
+  item: ToolGroupTimelineItem;
+  itemKey: string;
+  expandedKeys: Set<string>;
+  setExpanded: (key: string, expanded: boolean) => void;
+}) {
+  if (item.tools.length === 1) {
+    const only = item.tools[0];
+    const rowKey = `${itemKey}:${only.key}`;
+    return (
+      <ToolActionRow
+        item={only}
+        expanded={expandedKeys.has(rowKey)}
+        onExpandedChange={(next) => setExpanded(rowKey, next)}
+      />
+    );
+  }
+  const expanded = expandedKeys.has(itemKey);
+  const duration = formatShortDuration(clusterDurationMs(item.tools));
+  return (
+    <Disclosure
+      className="trj-activity trj-cluster"
+      summary={
+        <>
+          <ChevronRight size={13} className="trj-chevron" />
+          <Wrench size={13} className="trj-action-icon" />
+          <span className="trj-activity-title">{clusterTitle(item.tools)}</span>
+          <span className="trj-activity-meta">
+            {item.tools.length} actions
+            {duration ? ` · ${duration}` : ""}
+          </span>
+        </>
+      }
+      renderBody={() => (
+        <div className="trj-cluster-body">
+          {item.tools.map((tool) => {
+            const rowKey = `${itemKey}:${tool.key}`;
+            return (
+              <ToolActionRow
+                key={tool.key}
+                item={tool}
+                expanded={expandedKeys.has(rowKey)}
+                onExpandedChange={(next) => setExpanded(rowKey, next)}
+              />
+            );
+          })}
+        </div>
+      )}
+      expanded={expanded}
+      onExpandedChange={(next) => setExpanded(itemKey, next)}
+    />
+  );
+}
+
+function ReasoningRow({
+  item,
+  expanded,
+  onExpandedChange,
+  onOpenUrl,
+}: {
+  item: ReasoningTimelineItem;
+  expanded: boolean;
+  onExpandedChange: (expanded: boolean) => void;
+  onOpenUrl?: (url: string) => void | Promise<void>;
+}) {
+  const duration = formatShortDuration(item.durationMs);
+  return (
+    <Disclosure
+      className="trj-activity trj-reasoning"
+      summary={
+        <>
+          <ChevronRight size={13} className="trj-chevron" />
+          <Sparkles size={13} className="trj-action-icon" />
+          <span className="trj-activity-title">
+            {duration ? `Thought for ${duration}` : "Thought"}
+          </span>
+        </>
+      }
+      renderBody={() => (
+        <div className="trj-reasoning-body">
+          <TrajectoryMarkdown text={item.content} onOpenUrl={onOpenUrl} />
+        </div>
+      )}
+      expanded={expanded}
+      onExpandedChange={onExpandedChange}
+    />
+  );
 }
 
 function serializeValue(value: unknown) {
@@ -292,57 +460,56 @@ function serializeValue(value: unknown) {
   }
 }
 
-function estimateTimelineItemSize(item: TrajectoryTimelineItem | undefined) {
+function estimateViewItemSize(item: TrajectoryViewItem | undefined) {
   if (!item) return 40;
-  if (item.type !== "message") return 32;
+  if (item.type === "reasoning") return 30;
+  if (item.type === "tools") return item.tools.length === 1 ? 30 : 36;
   const explicitLines = item.content.split("\n").length;
   const wrappedLines = Math.ceil(item.content.length / 88);
   return Math.min(1600, 62 + Math.max(explicitLines, wrappedLines) * 21);
 }
 
-function TimelineItem({
+function turnExcerpt(item: MessageTimelineItem) {
+  const line =
+    item.content
+      .split("\n")
+      .map((candidate) => candidate.trim())
+      .find(Boolean) ?? "";
+  return line.length > 110 ? `${line.slice(0, 109)}…` : line;
+}
+
+function TimelineItemView({
   item,
+  itemKey,
   assistantLabel,
-  expanded,
-  onExpandedChange,
+  expandedKeys,
+  setExpanded,
   onOpenUrl,
 }: {
-  item: TrajectoryTimelineItem;
+  item: TrajectoryViewItem;
+  itemKey: string;
   assistantLabel: string;
-  expanded: boolean;
-  onExpandedChange: (expanded: boolean) => void;
+  expandedKeys: Set<string>;
+  setExpanded: (key: string, expanded: boolean) => void;
   onOpenUrl?: (url: string) => void | Promise<void>;
 }) {
-  if (item.type === "tool") {
+  if (item.type === "tools") {
     return (
-      <ToolActivity
+      <ToolCluster
         item={item}
-        expanded={expanded}
-        onExpandedChange={onExpandedChange}
+        itemKey={itemKey}
+        expandedKeys={expandedKeys}
+        setExpanded={setExpanded}
       />
     );
   }
   if (item.type === "reasoning") {
     return (
-      <Disclosure
-        className="trj-activity trj-reasoning"
-        summary={
-          <>
-            <ChevronRight size={13} className="trj-chevron" />
-            <Brain size={13} />
-            <span className="trj-activity-title">Reasoning</span>
-            <span className="trj-activity-meta">
-              {item.content.length.toLocaleString()} chars
-            </span>
-          </>
-        }
-        renderBody={() => (
-          <div className="trj-reasoning-body">
-            <TrajectoryMarkdown text={item.content} onOpenUrl={onOpenUrl} />
-          </div>
-        )}
-        expanded={expanded}
-        onExpandedChange={onExpandedChange}
+      <ReasoningRow
+        item={item}
+        expanded={expandedKeys.has(itemKey)}
+        onExpandedChange={(next) => setExpanded(itemKey, next)}
+        onOpenUrl={onOpenUrl}
       />
     );
   }
@@ -365,6 +532,7 @@ export function TrajectoryRenderer({
   trajectory,
   assistantLabel = "Assistant",
   className = "",
+  chrome = "full",
   originalTrajectory,
   loadOriginalTrajectory,
   onOpenUrl,
@@ -373,7 +541,7 @@ export function TrajectoryRenderer({
   scrollElement,
 }: TrajectoryRendererProps) {
   const timeline = useMemo(
-    () => buildTrajectoryTimeline(trajectory.records),
+    () => buildTrajectoryViewTimeline(trajectory.records),
     [trajectory.records],
   );
   const virtualized = scrollElement !== undefined;
@@ -402,7 +570,7 @@ export function TrajectoryRenderer({
     [disclosureScope, timeline],
   );
   const estimateTimelineSize = useCallback(
-    (index: number) => estimateTimelineItemSize(timeline[index]),
+    (index: number) => estimateViewItemSize(timeline[index]),
     [timeline],
   );
   const timelineVirtualizer = useVirtualizer<HTMLElement, HTMLDivElement>({
@@ -430,6 +598,75 @@ export function TrajectoryRenderer({
     },
     [],
   );
+
+  const turns = useMemo(
+    () =>
+      timeline.flatMap((item, index) =>
+        item.type === "message" && item.role === "user" ? [index] : [],
+      ),
+    [timeline],
+  );
+  const showTurnBar = timelineVirtualized && turns.length >= 2;
+  const scrollOffset = timelineVirtualizer.scrollOffset ?? 0;
+  const virtualItems = timelineVirtualized
+    ? timelineVirtualizer.getVirtualItems()
+    : [];
+  const firstVisibleIndex =
+    virtualItems.find((item) => item.end > scrollOffset + 56)?.index ??
+    virtualItems[0]?.index ??
+    0;
+  const currentTurnPosition = showTurnBar
+    ? turns.reduce(
+        (position, turnIndex, index) =>
+          turnIndex <= firstVisibleIndex ? index : position,
+        0,
+      )
+    : 0;
+
+  const scrollToTurn = useCallback(
+    (position: number) => {
+      const index = turns[position];
+      if (index === undefined || !scrollElement) return;
+      try {
+        const [offset] =
+          timelineVirtualizer.getOffsetForIndex(index, "start") ?? [];
+        if (typeof offset === "number") {
+          scrollElement.scrollTo({ top: Math.max(0, offset - 52) });
+          return;
+        }
+      } catch {
+        // Fall back to the virtualizer's own alignment below.
+      }
+      timelineVirtualizer.scrollToIndex(index, { align: "start" });
+    },
+    [scrollElement, timelineVirtualizer, turns],
+  );
+
+  useEffect(() => {
+    if (!showTurnBar) return;
+    const step = (event: KeyboardEvent) => {
+      if (!event.altKey || event.metaKey || event.ctrlKey) return;
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      const direction = event.key === "ArrowUp" ? -1 : 1;
+      const next = Math.min(
+        turns.length - 1,
+        Math.max(0, currentTurnPosition + direction),
+      );
+      scrollToTurn(next);
+    };
+    window.addEventListener("keydown", step);
+    return () => window.removeEventListener("keydown", step);
+  }, [currentTurnPosition, scrollToTurn, showTurnBar, turns.length]);
 
   useEffect(() => {
     const timelineElement = timelineRef.current;
@@ -504,20 +741,30 @@ export function TrajectoryRenderer({
       });
   };
 
+  const currentTurnItem = showTurnBar
+    ? timeline[turns[currentTurnPosition] ?? -1]
+    : undefined;
+
   return (
     <div className={`trj-renderer${className ? ` ${className}` : ""}`}>
-      <Metadata
-        trajectory={trajectory}
-        collapsed={metadataCollapsed}
-        onCollapsedChange={onMetadataCollapsedChange}
-      />
+      {chrome === "full" ? (
+        <Metadata
+          trajectory={trajectory}
+          collapsed={metadataCollapsed}
+          onCollapsedChange={onMetadataCollapsedChange}
+        />
+      ) : null}
       {trajectory.syncError && timeline.length > 0 ? (
         <div className="trj-notice is-error">
           <AlertTriangle size={15} />
-          <span>{trajectory.syncError}</span>
+          <span>
+            {chrome === "full"
+              ? trajectory.syncError
+              : "Part of this session couldn't be read. The original file is untouched — details are in the Inspector."}
+          </span>
         </div>
       ) : null}
-      {trajectory.diagnostics.length ? (
+      {chrome === "full" && trajectory.diagnostics.length ? (
         <Disclosure
           key={`diagnostics-${disclosureScope}`}
           className="trj-diagnostics"
@@ -549,6 +796,58 @@ export function TrajectoryRenderer({
           )}
         />
       ) : null}
+      {showTurnBar && currentTurnItem?.type === "message" ? (
+        <div className="trj-turnbar" role="navigation" aria-label="Prompts">
+          <button
+            type="button"
+            className="trj-turnbar-step"
+            aria-label="Previous prompt (⌥↑)"
+            title="Previous prompt (⌥↑)"
+            disabled={currentTurnPosition <= 0}
+            onClick={() => scrollToTurn(currentTurnPosition - 1)}
+          >
+            <ChevronUp size={13} />
+          </button>
+          <button
+            type="button"
+            className="trj-turnbar-current"
+            title="Back to this prompt"
+            onClick={() => scrollToTurn(currentTurnPosition)}
+          >
+            <span className="trj-turnbar-count">
+              {currentTurnPosition + 1} of {turns.length}
+            </span>
+            <span className="trj-turnbar-text">
+              {turnExcerpt(currentTurnItem)}
+            </span>
+          </button>
+          {turns.length <= 20 ? (
+            <span className="trj-turnbar-ticks" aria-hidden="true">
+              {turns.map((turnIndex, index) => (
+                <button
+                  key={turnIndex}
+                  type="button"
+                  tabIndex={-1}
+                  className={`trj-turnbar-tick${
+                    index === currentTurnPosition ? " is-current" : ""
+                  }`}
+                  onClick={() => scrollToTurn(index)}
+                />
+              ))}
+            </span>
+          ) : null}
+          <button
+            type="button"
+            className="trj-turnbar-step"
+            aria-label="Next prompt (⌥↓)"
+            title="Next prompt (⌥↓)"
+            disabled={currentTurnPosition >= turns.length - 1}
+            onClick={() => scrollToTurn(currentTurnPosition + 1)}
+          >
+            <ChevronDown size={13} />
+          </button>
+        </div>
+      ) : null}
       <section
         ref={timelineRef}
         className={`trj-timeline${timelineVirtualized ? " is-virtualized" : ""}`}
@@ -560,7 +859,7 @@ export function TrajectoryRenderer({
         }
       >
         {timelineVirtualized
-          ? timelineVirtualizer.getVirtualItems().map((virtualRow) => {
+          ? virtualItems.map((virtualRow) => {
               const item = timeline[virtualRow.index];
               if (!item) return null;
               const itemKey = `${disclosureScope}:${item.key}`;
@@ -576,13 +875,12 @@ export function TrajectoryRenderer({
                     }px)`,
                   }}
                 >
-                  <TimelineItem
+                  <TimelineItemView
                     item={item}
+                    itemKey={itemKey}
                     assistantLabel={assistantLabel}
-                    expanded={expandedActivityKeys.has(itemKey)}
-                    onExpandedChange={(expanded) =>
-                      setActivityExpanded(itemKey, expanded)
-                    }
+                    expandedKeys={expandedActivityKeys}
+                    setExpanded={setActivityExpanded}
                     onOpenUrl={onOpenUrl}
                   />
                 </div>
@@ -591,14 +889,13 @@ export function TrajectoryRenderer({
           : timeline.map((item) => {
               const itemKey = `${disclosureScope}:${item.key}`;
               return (
-                <TimelineItem
+                <TimelineItemView
                   key={itemKey}
                   item={item}
+                  itemKey={itemKey}
                   assistantLabel={assistantLabel}
-                  expanded={expandedActivityKeys.has(itemKey)}
-                  onExpandedChange={(expanded) =>
-                    setActivityExpanded(itemKey, expanded)
-                  }
+                  expandedKeys={expandedActivityKeys}
+                  setExpanded={setActivityExpanded}
                   onOpenUrl={onOpenUrl}
                 />
               );
@@ -607,20 +904,23 @@ export function TrajectoryRenderer({
           <div className="trj-empty">This trajectory has no renderable records.</div>
         ) : null}
       </section>
-      <Disclosure
-        key={`raw-normalized-${disclosureScope}`}
-        className="trj-raw"
-        summary={
-          <>
-            <ChevronRight size={13} className="trj-chevron" />
-            Raw normalized trajectory
-          </>
-        }
-        renderBody={() => (
-          <pre>{JSON.stringify(trajectory.records, null, 2)}</pre>
-        )}
-      />
-      {trajectory.syncError &&
+      {chrome === "full" ? (
+        <Disclosure
+          key={`raw-normalized-${disclosureScope}`}
+          className="trj-raw"
+          summary={
+            <>
+              <ChevronRight size={13} className="trj-chevron" />
+              Raw normalized trajectory
+            </>
+          }
+          renderBody={() => (
+            <pre>{JSON.stringify(trajectory.records, null, 2)}</pre>
+          )}
+        />
+      ) : null}
+      {chrome === "full" &&
+      trajectory.syncError &&
       (originalTrajectory !== undefined || loadOriginalTrajectory) ? (
         <Disclosure
           key={`raw-original-${disclosureScope}`}

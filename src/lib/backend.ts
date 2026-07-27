@@ -11,9 +11,17 @@ const inTauri = "__TAURI_INTERNALS__" in window;
 const development = (
   import.meta as ImportMeta & { env?: { DEV?: boolean } }
 ).env?.DEV;
-const demoMode =
-  development === true &&
-  new URLSearchParams(window.location.search).get("demo") === "1";
+const demoParams = new URLSearchParams(window.location.search);
+const demoMode = development === true && demoParams.get("demo") === "1";
+// `?demo=1&welcome=1` starts the demo from an empty library so the
+// first-launch welcome scan can be exercised in a browser.
+const demoWelcome = demoMode && demoParams.get("welcome") === "1";
+
+function demoDelay(): Promise<void> {
+  return demoWelcome
+    ? new Promise((resolve) => setTimeout(resolve, 700))
+    : Promise.resolve();
+}
 
 const emptyState = (): LibraryState => ({
   version: 2,
@@ -23,7 +31,9 @@ const emptyState = (): LibraryState => ({
 
 export const backend = {
   async loadLibrary(): Promise<LibraryState> {
-    if (demoMode) return structuredClone(demoLibrary);
+    if (demoMode) {
+      return demoWelcome ? emptyState() : structuredClone(demoLibrary);
+    }
     if (!inTauri) return emptyState();
     return invoke<LibraryState>("load_library");
   },
@@ -33,6 +43,7 @@ export const backend = {
     limit?: number,
   ): Promise<SourceLibrary> {
     if (demoMode) {
+      await demoDelay();
       return (
         structuredClone(demoLibrary.sources[source]) ?? {
           source,

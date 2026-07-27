@@ -1,5 +1,10 @@
 import type { LibraryState, StoredTrajectory } from "../types";
 
+const longListing = Array.from(
+  { length: 48 },
+  (_, index) => `src/components/widget-${String(index + 1).padStart(2, "0")}.tsx`,
+).join("\n");
+
 const codexTrajectory: StoredTrajectory = {
   id: "rollout-2026-07-27-trajectory-reader",
   source: "codex",
@@ -7,6 +12,8 @@ const codexTrajectory: StoredTrajectory = {
   title: "Build a local trajectory reader",
   updatedAt: "2026-07-27T17:42:00.000Z",
   sizeBytes: 48_312,
+  model: "gpt-5.3-codex",
+  cwd: "/Users/example/Code/trajectories",
   diagnostics: [
     {
       code: "timestamps_interpolated",
@@ -31,7 +38,7 @@ const codexTrajectory: StoredTrajectory = {
     {
       role: "reasoning",
       content:
-        "I’ll inspect the existing applications, identify the reusable transcript boundary, and then implement synchronization before the interface.",
+        "I'll inspect the existing applications, identify the reusable transcript boundary, and then implement synchronization before the interface.",
       timestamp: "2026-07-27T17:32:03.000Z",
     },
     {
@@ -42,6 +49,21 @@ const codexTrajectory: StoredTrajectory = {
           id: "call-1",
           name: "exec_command",
           args: '{"cmd":"rg --files src src-tauri"}',
+        },
+        {
+          id: "call-2",
+          name: "read_file",
+          args: '{"path":"src/App.tsx"}',
+        },
+        {
+          id: "call-3",
+          name: "read_file",
+          args: '{"path":"src-tauri/src/lib.rs"}',
+        },
+        {
+          id: "call-4",
+          name: "list_files",
+          args: '{"path":"src/components"}',
         },
       ],
       timestamp: "2026-07-27T17:32:08.000Z",
@@ -54,9 +76,121 @@ const codexTrajectory: StoredTrajectory = {
       timestamp: "2026-07-27T17:32:09.000Z",
     },
     {
+      role: "tool",
+      tool_call_id: "call-2",
+      content:
+        "import { useState } from \"react\";\n\nexport default function App() {\n  const [library, setLibrary] = useState(null);\n  return <main>…</main>;\n}",
+      timestamp: "2026-07-27T17:32:10.000Z",
+    },
+    {
+      role: "tool",
+      tool_call_id: "call-3",
+      content: "fn main() {\n    trajectories_lib::run();\n}",
+      timestamp: "2026-07-27T17:32:11.000Z",
+    },
+    {
+      role: "tool",
+      tool_call_id: "call-4",
+      content: longListing,
+      timestamp: "2026-07-27T17:32:14.000Z",
+    },
+    {
       role: "assistant",
       content:
-        "The app now uses a local-first cache and a reusable renderer.\n\n- Every Trajectory source appears in the sidebar.\n- Tool calls remain compact until expanded.\n- Normalization metadata and diagnostics stay visible without overwhelming the conversation.",
+        "The reader needs a shared transcript model first. I'll extract the renderer into its own package, then wire the three panes around it.",
+      timestamp: "2026-07-27T17:33:00.000Z",
+    },
+    {
+      role: "user",
+      content: "Great — make tool output collapse by default and add search.",
+      timestamp: "2026-07-27T17:35:00.000Z",
+    },
+    {
+      role: "reasoning",
+      content:
+        "Collapsing needs stable keys per record. The search index should live on disk so launches stay fast.",
+      timestamp: "2026-07-27T17:35:02.000Z",
+    },
+    {
+      role: "assistant",
+      content: null,
+      tool_calls: [
+        {
+          id: "call-5",
+          name: "edit_file",
+          args: JSON.stringify({
+            file_path: "src/App.tsx",
+            old_string: 'const [library, setLibrary] = useState(null);',
+            new_string:
+              'const [library, setLibrary] = useState(null);\nconst [query, setQuery] = useState("");',
+          }),
+        },
+        {
+          id: "call-6",
+          name: "exec_command",
+          args: '{"cmd":"npm test"}',
+        },
+      ],
+      timestamp: "2026-07-27T17:36:00.000Z",
+    },
+    {
+      role: "tool",
+      tool_call_id: "call-5",
+      content: "ok",
+      timestamp: "2026-07-27T17:36:02.000Z",
+    },
+    {
+      role: "tool",
+      tool_call_id: "call-6",
+      content:
+        "> trajectories@0.1.0 test\n> node --test\n\n✔ pairs tool calls and results (12ms)\n✔ renders collapsed activity (9ms)\n\n2 passing",
+      timestamp: "2026-07-27T17:36:40.000Z",
+    },
+    {
+      role: "assistant",
+      content:
+        "Done. Tool calls now collapse into activity rows and the session search runs against an on-disk index.\n\n- Every Trajectory source appears in the sidebar.\n- Tool calls remain compact until expanded.\n- Search results highlight in the transcript.",
+      timestamp: "2026-07-27T17:37:00.000Z",
+    },
+    {
+      role: "user",
+      content: "Can you fetch the upstream README and align our wording?",
+      timestamp: "2026-07-27T17:40:00.000Z",
+    },
+    {
+      role: "assistant",
+      content: null,
+      tool_calls: [
+        {
+          id: "call-7",
+          name: "web_fetch",
+          args: '{"url":"https://github.com/letta-ai/trajectory"}',
+        },
+        {
+          id: "call-8",
+          name: "grep",
+          args: '{"pattern":"normalize","path":"README.md"}',
+        },
+      ],
+      timestamp: "2026-07-27T17:40:30.000Z",
+    },
+    {
+      role: "tool",
+      tool_call_id: "call-7",
+      content:
+        "# Trajectory\n\nA normalized trace format for coding agents…",
+      timestamp: "2026-07-27T17:40:34.000Z",
+    },
+    {
+      role: "tool",
+      tool_call_id: "call-8",
+      content: "README.md:12: normalizes them into Trajectory v1 traces",
+      timestamp: "2026-07-27T17:40:36.000Z",
+    },
+    {
+      role: "assistant",
+      content:
+        "Aligned — the README now matches upstream's vocabulary and links to the Trajectory spec.",
       timestamp: "2026-07-27T17:42:00.000Z",
     },
   ],
@@ -67,7 +201,13 @@ function simpleTrajectory(
   id: string,
   title: string,
   updatedAt: string,
+  options: {
+    model?: string;
+    cwd?: string;
+    syncError?: string;
+  } = {},
 ): StoredTrajectory {
+  const cwd = options.cwd ?? "/Users/example/Code/project";
   return {
     id,
     source,
@@ -75,8 +215,11 @@ function simpleTrajectory(
     title,
     updatedAt,
     diagnostics: [],
+    ...(options.model ? { model: options.model } : {}),
+    ...(options.syncError ? { syncError: options.syncError } : {}),
+    cwd,
     records: [
-      { role: "meta", source, cwd: "/Users/example/Code/project" },
+      { role: "meta", source, cwd, ...(options.model ? { model: options.model } : {}) },
       {
         role: "user",
         content: title,
@@ -88,6 +231,23 @@ function simpleTrajectory(
         timestamp: updatedAt,
       },
     ],
+  };
+}
+
+function emptyTrajectory(
+  source: StoredTrajectory["source"],
+  id: string,
+  updatedAt: string,
+): StoredTrajectory {
+  return {
+    id,
+    source,
+    path: `/Users/example/.${source}/${id}`,
+    updatedAt,
+    diagnostics: [],
+    syncError:
+      "Transcript did not contain any normalizable assistant records.",
+    records: [{ role: "meta", source }],
   };
 }
 
@@ -106,13 +266,17 @@ export const demoLibrary: LibraryState = {
           "rollout-search-index",
           "Add fuzzy search to the session index",
           "2026-07-26T20:20:00.000Z",
+          { model: "gpt-5.3-codex", cwd: "/Users/example/Code/trajectories" },
         ),
+        emptyTrajectory("codex", "rollout-empty-1", "2026-07-26T09:00:00.000Z"),
         simpleTrajectory(
           "codex",
           "rollout-rendering-tests",
           "Test Markdown and tool rendering",
           "2026-07-25T12:14:00.000Z",
+          { model: "gpt-5.5", cwd: "/Users/example/Code/qmux" },
         ),
+        emptyTrajectory("codex", "rollout-empty-2", "2026-07-24T22:10:00.000Z"),
       ],
     },
     "claude-code": {
@@ -125,12 +289,17 @@ export const demoLibrary: LibraryState = {
           "agent-a81d",
           "Refactor the transcript adapter",
           "2026-07-27T15:06:00.000Z",
+          {
+            model: "claude-opus-4-8",
+            cwd: "/Users/example/Code/trajectories",
+          },
         ),
         simpleTrajectory(
           "claude-code",
           "agent-ff20",
           "Investigate the flaky integration test",
           "2026-07-24T08:41:00.000Z",
+          { model: "claude-sonnet-4-5", cwd: "/Users/example/Code/qmux" },
         ),
       ],
     },
@@ -144,6 +313,7 @@ export const demoLibrary: LibraryState = {
           "agent-1/conversation-4",
           "Consolidate memories from recent work",
           "2026-07-23T18:10:00.000Z",
+          { model: "moonshotai/kimi-k2.6", cwd: "/Users/example/Code/tb" },
         ),
       ],
     },

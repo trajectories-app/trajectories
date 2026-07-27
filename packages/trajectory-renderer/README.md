@@ -3,27 +3,21 @@
 A browser-safe React renderer for the normalized record format emitted by
 `@letta-ai/trajectory`.
 
-## Why this package exists
-
-QMux already has a strong transcript reading model: user prompts remain
-visually distinct, assistant prose reads as a document, and reasoning/tool
-activity stays compact until the reader asks for detail. This package extracts
-that presentation boundary into a smaller module that does not know about QMux
-panes, agents, queues, forks, research threads, terminal state, or Tauri.
-
-The implementation is purpose-built around Trajectory v1 rather than copied as
-a dependency on QMux internals. It retains the reusable ideas and naming
-conventions:
-
 - Markdown assistant/user messages with oversized-content guardrails.
-- Expandable reasoning disclosures.
-- Tool calls paired to results by stable call ID, with compact summaries and
-  expandable input/result payloads.
+- Expandable reasoning disclosures ("Thought for 12s") with durations
+  derived from record timestamps.
+- Tool calls paired to results by stable call ID and summarized verb-first
+  ("Read src/App.tsx · 62 lines"), with consecutive calls clustering into a
+  single activity row ("Read 3 files, ran 1 command").
+- Edit-style calls preview as inline diffs; long results clamp behind a
+  "Show n more lines" fold.
+- A sticky prompt bar with per-turn navigation (⌥↑/⌥↓) for long virtualized
+  sessions.
 - Closed activity, diagnostic, and raw-data disclosures defer their bodies
   until opened, keeping large trajectories compact and inexpensive to mount.
 - Stable timeline keys and graceful rendering of unmatched tool results.
 
-It extends the QMux session view for Trajectory data:
+Extensions for Trajectory data:
 
 - Leading `meta` fields: source, model, working directory, and Git branch.
 - Native listing provenance: session ID, path, modification time, and byte size.
@@ -63,23 +57,20 @@ timelines with dynamic row measurement. Without it, the renderer keeps its
 non-virtualized document-flow fallback for embeds that do not own a constrained
 scroll viewport.
 
+By default the renderer ships its full chrome: the metadata overview card,
+normalization diagnostics, and raw-record disclosures. Hosts that present
+those elsewhere (Trajectories keeps them in its ⌘I Inspector) can pass
+`chrome="minimal"` to render only the conversation.
+
 The module is browser-only. Session discovery and normalization remain the
 host application's responsibility because the Letta package uses Node
 filesystem and SQLite APIs.
 
-## Future QMux adoption
+## Using
 
-QMux can import the package's `TrajectoryMarkdown`, disclosure components, or
-whole `TrajectoryRenderer` incrementally. A practical migration is:
+Others can import the package's `TrajectoryMarkdown`, disclosure
+components, or whole `TrajectoryRenderer` incrementally.
 
-1. Map QMux `Turn[]` to `TrajectoryRecord[]` at its existing adapter boundary.
-2. Replace QMux's Markdown component with `TrajectoryMarkdown` and compare
-   rendering fixtures.
-3. Adopt `buildTrajectoryTimeline` for paired tools/reasoning after preserving
-   QMux-only statuses, participants, and fork anchors as host extensions.
-4. Move shared visual tokens into CSS custom properties supplied by QMux.
+## License
 
-The package intentionally does not yet model QMux-only streaming state,
-superseded/interrupted turns, message menus, tagged instructions, diagram/math
-plugins, or fork actions. Those remain explicit integration work rather than
-silent behavior loss.
+MIT (C) 2026

@@ -185,7 +185,7 @@ test("search uses backend results without replacing the saved selection", async 
     assert.equal(testing.screen.queryByRole("listbox"), null);
     assert.ok(testing.screen.getByRole("list", { name: "Sessions" }));
     assert.ok(
-      await testing.screen.findByRole("button", { name: /First trajectory/ }),
+      await testing.screen.findByRole("button", { name: /^First trajectory/ }),
     );
     assert.equal(testing.fireEvent.keyDown(dom.window.document.body, {
       key: "Tab",
@@ -199,30 +199,49 @@ test("search uses backend results without replacing the saved selection", async 
     }), false);
     await testing.screen.findByRole("heading", { name: first.title });
 
-    const metadataToggle = testing.screen.getByRole("button", {
-      name: "Hide trajectory metadata",
-    });
-    assert.match(metadataToggle.textContent ?? "", /messages/);
-    testing.fireEvent.click(metadataToggle);
-    const collapsedMetadataToggle = await testing.screen.findByRole("button", {
-      name: "Show trajectory metadata",
-    });
-    testing.fireEvent.click(collapsedMetadataToggle);
-    await testing.screen.findByRole("button", {
-      name: "Hide trajectory metadata",
-    });
+    // The old metadata card lives in the Inspector now (⌘I).
+    assert.equal(
+      testing.screen.queryByRole("button", {
+        name: "Hide trajectory metadata",
+      }),
+      null,
+    );
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: "Show the Inspector" }),
+    );
+    await testing.screen.findByRole("tab", { name: /Import notes/ });
+    assert.equal(
+      testing.screen.queryByRole("button", { name: "Reveal in Finder" }),
+      null,
+    );
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: "Close inspector" }),
+    );
+    await testing.waitFor(() =>
+      assert.equal(
+        testing.screen.queryByRole("tab", { name: /Import notes/ }),
+        null,
+      ),
+    );
 
+    // Empty sessions stay out of the ranked list until revealed.
     listScrolls.length = 0;
-    const emptyTrajectoryButton = testing.screen.getByRole("button", {
-      name: /Empty trajectory/,
+    assert.equal(
+      testing.screen.queryByRole("button", { name: /^Empty session/ }),
+      null,
+    );
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: "Show" }),
+    );
+    const emptyTrajectoryButton = await testing.screen.findByRole("button", {
+      name: /^Empty session/,
     });
-    assert.match(emptyTrajectoryButton.textContent ?? "", /Claude Code/);
     assert.doesNotMatch(emptyTrajectoryButton.textContent ?? "", /second/);
     testing.fireEvent.click(emptyTrajectoryButton);
-    await testing.screen.findByRole("heading", { name: "Empty trajectory" });
+    await testing.screen.findByRole("heading", { name: "Empty session" });
     assert.deepEqual(listScrolls, []);
     testing.fireEvent.click(
-      testing.screen.getByRole("button", { name: /First trajectory/ }),
+      testing.screen.getByRole("button", { name: /^First trajectory/ }),
     );
     await testing.screen.findByRole("heading", { name: first.title });
     assert.deepEqual(listScrolls, []);
@@ -250,17 +269,17 @@ test("search uses backend results without replacing the saved selection", async 
     );
 
     const copyButton = testing.screen.getByRole("button", {
-      name: "Copy normalized trajectory",
+      name: "Copy session as JSON",
     });
     await testing.waitFor(() => assert.equal(copyButton.hasAttribute("disabled"), false));
     testing.fireEvent.click(copyButton);
     await testing.screen.findByRole("button", {
-      name: "Could not copy normalized trajectory",
+      name: "Couldn't copy session JSON",
     });
     copyShouldFail = false;
     testing.fireEvent.click(copyButton);
     await testing.screen.findByRole("button", {
-      name: "Copied normalized trajectory",
+      name: "Copied session JSON",
     });
 
     const search = testing.screen.getByRole("searchbox", {
@@ -280,12 +299,33 @@ test("search uses backend results without replacing the saved selection", async 
     );
 
     testing.fireEvent.change(search, { target: { value: "second" } });
-    await testing.screen.findByRole("heading", { name: "Empty trajectory" });
+    await testing.screen.findByRole("heading", { name: "Empty session" });
 
     testing.fireEvent.change(search, { target: { value: "" } });
     await testing.screen.findByRole("heading", { name: first.title });
     assert.ok(loaded.includes(second.id));
     assert.equal(loaded.at(-1), first.id);
+
+    // ⌘K opens the command palette; Escape dismisses it.
+    testing.fireEvent.keyDown(dom.window.document.body, {
+      key: "k",
+      metaKey: true,
+    });
+    const paletteInput = await testing.screen.findByRole("textbox", {
+      name: "Search sessions and actions",
+    });
+    assert.ok(
+      testing.screen.getByRole("button", { name: /Refresh every agent/ }),
+    );
+    testing.fireEvent.keyDown(paletteInput, { key: "Escape" });
+    await testing.waitFor(() =>
+      assert.equal(
+        testing.screen.queryByRole("textbox", {
+          name: "Search sessions and actions",
+        }),
+        null,
+      ),
+    );
   } finally {
     view.unmount();
     dom.window.close();

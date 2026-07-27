@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Info,
   LineSquiggle,
   Moon,
   PanelLeftClose,
@@ -11,11 +12,12 @@ import {
   PanelRightOpen,
   RefreshCw,
   Search,
+  Star,
   Sun,
   X,
 } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   useCallback,
   useEffect,
@@ -23,10 +25,27 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
 } from "react";
-import { TrajectoryRenderer } from "@trajectories/renderer";
+import { TrajectoryRenderer, trajectoryStats } from "@trajectories/renderer";
+import { CommandPalette, type PaletteAction, type PaletteSession } from "./CommandPalette";
+import { Inspector } from "./Inspector";
 import { TrajectoryFind } from "./TrajectoryFind";
+import { Welcome } from "./Welcome";
 import { backend } from "./lib/backend";
+import { cleanModelName } from "./lib/modelNames";
+import {
+  hasStructuredFilters,
+  matchesStructuredFilters,
+  parseSessionQuery,
+  projectName,
+} from "./lib/searchQuery";
+import {
+  loadSmartLists,
+  newSmartListId,
+  saveSmartLists,
+  type SmartList,
+} from "./lib/smartLists";
 import { SOURCES, sourceDefinition } from "./lib/sources";
 import { SourceIcon } from "./lib/sourceIcons";
 import type {
@@ -39,21 +58,14 @@ import type {
 
 type Theme = "dark" | "light";
 type CopyStatus = "idle" | "copied" | "error";
-const METADATA_COLLAPSED_KEY = "trajectories.metadataCollapsed";
 const THEME_KEY = "trajectories.theme";
+const INSPECTOR_KEY = "trajectories.inspector";
+const WELCOME_KEY = "trajectories.welcomed";
 const RUNNING_IN_TAURI = "__TAURI_INTERNALS__" in window;
 // The first launch normalizes a small recent slice per source before the
 // full pass so the library is browsable within seconds instead of after a
 // complete index of every local store.
 const FIRST_LAUNCH_PREVIEW_LIMIT = 60;
-
-function initialMetadataCollapsed() {
-  try {
-    return window.localStorage.getItem(METADATA_COLLAPSED_KEY) === "true";
-  } catch {
-    return false;
-  }
-}
 
 function initialTheme(): Theme {
   try {
@@ -65,6 +77,22 @@ function initialTheme(): Theme {
   return window.matchMedia?.("(prefers-color-scheme: light)").matches
     ? "light"
     : "dark";
+}
+
+function initialInspectorOpen() {
+  try {
+    return window.localStorage.getItem(INSPECTOR_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function welcomeAlreadySeen() {
+  try {
+    return window.localStorage.getItem(WELCOME_KEY) === "1";
+  } catch {
+    return true;
+  }
 }
 
 function formatSessionDate(value: string | undefined) {
@@ -87,12 +115,14 @@ function formatSessionDate(value: string | undefined) {
   }).format(date);
 }
 
-function trajectorySubtitle(trajectory: TrajectorySummary) {
-  if (trajectory.cwd) {
-    const parts = trajectory.cwd.split("/").filter(Boolean);
-    return parts.at(-1) ?? trajectory.cwd;
-  }
-  return sourceDefinition(trajectory.source).label;
+function formatDuration(milliseconds: number | undefined) {
+  // Sub-second durations are noise in a stat strip, not information.
+  if (milliseconds === undefined || milliseconds < 1000) return undefined;
+  const seconds = Math.round(milliseconds / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
 function isEmptyTrajectory(trajectory: TrajectorySummary) {
@@ -108,13 +138,28 @@ function isEmptyTrajectory(trajectory: TrajectorySummary) {
 
 function trajectoryTitle(trajectory: TrajectorySummary) {
   if (isEmptyTrajectory(trajectory)) {
-    return "Empty trajectory";
+    return "Empty session";
   }
   return trajectory.title || trajectory.id;
 }
 
 function Spinner({ size = 15 }: { size?: number }) {
   return <RefreshCw className="spin" size={size} aria-hidden="true" />;
+}
+
+function DotSeparated({ children }: { children: ReactNode[] }) {
+  const items = children.filter(
+    (child) => child !== null && child !== undefined && child !== false,
+  );
+  return (
+    <>
+      {items.map((child, index) => (
+        <span className="dot-separated-item" key={index}>
+          {child}
+        </span>
+      ))}
+    </>
+  );
 }
 
 export default function App() {
@@ -125,20 +170,30 @@ export default function App() {
   >({});
   const [syncing, setSyncing] = useState<Set<TrajectorySource>>(new Set());
   const [globalSync, setGlobalSync] = useState(false);
+  const [syncProgress, setSyncProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const [query, setQuery] = useState("");
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [sourcesVisible, setSourcesVisible] = useState(true);
   const [sessionsVisible, setSessionsVisible] = useState(true);
   const [showUnusedAgents, setShowUnusedAgents] = useState(false);
-  const [metadataCollapsed, setMetadataCollapsed] = useState(
-    initialMetadataCollapsed,
-  );
+  const [showEmpties, setShowEmpties] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(initialInspectorOpen);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [welcomeVisible, setWelcomeVisible] = useState(false);
+  const [smartLists, setSmartLists] = useState<SmartList[]>(loadSmartLists);
+  const [smartListCounts, setSmartListCounts] = useState<
+    Record<string, number>
+  >({});
   const [trajectoryScrollElement, setTrajectoryScrollElement] =
     useState<HTMLDivElement | null>(null);
   const [trajectoryFindOpen, setTrajectoryFindOpen] = useState(false);
   const [originalTrajectoryAvailable, setOriginalTrajectoryAvailable] =
     useState(false);
   const [copyStatus, setCopyStatus] = useState<CopyStatus>("idle");
+  const [rowCopied, setRowCopied] = useState<string | null>(null);
   const [fatalError, setFatalError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [selectedTrajectory, setSelectedTrajectory] =
@@ -157,6 +212,7 @@ export default function App() {
   const globalSyncRef = useRef(false);
   const copyResetTimer = useRef<number | undefined>(undefined);
   const copySequence = useRef(0);
+  const rowCopyTimer = useRef<number | undefined>(undefined);
   const skipNextSessionAutoScroll = useRef(false);
   const sessionSearchRef = useRef<HTMLInputElement>(null);
 
@@ -245,13 +301,18 @@ export default function App() {
       if (globalSyncRef.current || syncingRef.current.size > 0) return;
       globalSyncRef.current = true;
       setGlobalSync(true);
+      setSyncProgress({ done: 0, total: SOURCES.length });
       try {
         for (const item of SOURCES) {
           await syncOne(item.id, limit, true);
+          setSyncProgress((current) =>
+            current ? { ...current, done: current.done + 1 } : current,
+          );
         }
       } finally {
         globalSyncRef.current = false;
         setGlobalSync(false);
+        setSyncProgress(null);
       }
     },
     [syncOne],
@@ -285,6 +346,13 @@ export default function App() {
           const hasCachedTrajectories = SOURCES.some(
             (item) => (state.sources[item.id]?.trajectories.length ?? 0) > 0,
           );
+          if (
+            state.firstLaunch &&
+            !hasCachedTrajectories &&
+            !welcomeAlreadySeen()
+          ) {
+            setWelcomeVisible(true);
+          }
           void (async () => {
             if (state.firstLaunch && !hasCachedTrajectories) {
               await syncAll(FIRST_LAUNCH_PREVIEW_LIMIT);
@@ -316,21 +384,37 @@ export default function App() {
   );
   const sourceLibrary = library?.sources[source];
   const trajectories = sourceLibrary?.trajectories ?? [];
-  const normalizedQuery = query.trim().toLowerCase();
-  const filtered = useMemo(
-    () => {
-      if (!normalizedQuery) return trajectories;
+  const parsedQuery = useMemo(() => parseSessionQuery(query), [query]);
+  const normalizedText = parsedQuery.text.toLowerCase();
+  const queryActive = query.trim().length > 0;
+  const matching = useMemo(() => {
+    let list = trajectories;
+    if (hasStructuredFilters(parsedQuery)) {
+      list = list.filter((trajectory) =>
+        matchesStructuredFilters(trajectory, parsedQuery),
+      );
+    }
+    if (normalizedText) {
       if (
         searchResult?.source !== source ||
-        searchResult.query !== normalizedQuery
+        searchResult.query !== normalizedText
       ) {
         return [];
       }
-      return trajectories.filter((trajectory) =>
-        searchResult.ids.has(trajectory.id),
-      );
-    },
-    [normalizedQuery, searchResult, source, trajectories],
+      list = list.filter((trajectory) => searchResult.ids.has(trajectory.id));
+    }
+    return list;
+  }, [normalizedText, parsedQuery, searchResult, source, trajectories]);
+  const hiddenEmptyCount = useMemo(
+    () => matching.filter(isEmptyTrajectory).length,
+    [matching],
+  );
+  const filtered = useMemo(
+    () =>
+      showEmpties
+        ? matching
+        : matching.filter((trajectory) => !isEmptyTrajectory(trajectory)),
+    [matching, showEmpties],
   );
   const selectedId = selectedIds[source];
   const selectedSummary =
@@ -349,14 +433,14 @@ export default function App() {
   const sessionVirtualizer = useVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: filtered.length,
     enabled: sessionsVisible,
-    estimateSize: () => 73,
+    estimateSize: () => 55,
     getItemKey: sessionItemKey,
     getScrollElement: getSessionScrollElement,
     overscan: 8,
   });
 
   useEffect(() => {
-    if (!normalizedQuery) {
+    if (!normalizedText) {
       setSearchResult(null);
       setSearchPending(false);
       setSearchError(null);
@@ -367,12 +451,12 @@ export default function App() {
     setSearchError(null);
     const timer = window.setTimeout(() => {
       void backend
-        .searchTrajectories(source, normalizedQuery)
+        .searchTrajectories(source, normalizedText)
         .then((ids) => {
           if (!active) return;
           setSearchResult({
             source,
-            query: normalizedQuery,
+            query: normalizedText,
             ids: new Set(ids),
           });
         })
@@ -387,7 +471,7 @@ export default function App() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [normalizedQuery, source, sourceLibrary?.syncedAt]);
+  }, [normalizedText, source, sourceLibrary?.syncedAt]);
 
   useEffect(() => {
     let active = true;
@@ -415,7 +499,9 @@ export default function App() {
           setSelectedTrajectory(trajectory);
         } else {
           setSelectedTrajectory(null);
-          setTrajectoryError("The selected trajectory is no longer in the cache.");
+          setTrajectoryError(
+            "This session is no longer in the local library.",
+          );
         }
       })
       .catch((error) => {
@@ -450,8 +536,10 @@ export default function App() {
     };
   }, [selectedTrajectory]);
 
+  const pendingQueryRef = useRef<string | null>(null);
   useEffect(() => {
-    setQuery("");
+    setQuery(pendingQueryRef.current ?? "");
+    pendingQueryRef.current = null;
   }, [source]);
 
   useEffect(() => {
@@ -515,15 +603,30 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === "k") {
+        event.preventDefault();
+        setPaletteOpen((value) => !value);
+      } else if (key === "i") {
+        event.preventDefault();
+        setInspectorOpen((value) => !value);
+      }
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, []);
+
+  useEffect(() => {
     try {
-      window.localStorage.setItem(
-        METADATA_COLLAPSED_KEY,
-        String(metadataCollapsed),
-      );
+      window.localStorage.setItem(INSPECTOR_KEY, String(inspectorOpen));
     } catch {
       // The preference remains app-wide for this run when storage is unavailable.
     }
-  }, [metadataCollapsed]);
+  }, [inspectorOpen]);
 
   useEffect(() => {
     try {
@@ -556,6 +659,9 @@ export default function App() {
       if (copyResetTimer.current !== undefined) {
         window.clearTimeout(copyResetTimer.current);
       }
+      if (rowCopyTimer.current !== undefined) {
+        window.clearTimeout(rowCopyTimer.current);
+      }
     },
     [],
   );
@@ -577,7 +683,47 @@ export default function App() {
     } else {
       sessionListRef.current?.scrollTo({ top: 0 });
     }
-  }, [normalizedQuery, searchResult, selectedSummary?.id, source]);
+  }, [normalizedText, searchResult, selectedSummary?.id, source]);
+
+  // Smart-list counts: structural filters resolve against cached summaries;
+  // free text goes through the same full-text index the list search uses.
+  useEffect(() => {
+    let active = true;
+    if (!library || smartLists.length === 0) {
+      setSmartListCounts({});
+      return () => {
+        active = false;
+      };
+    }
+    void Promise.all(
+      smartLists.map(async (list) => {
+        const summaries = library.sources[list.source]?.trajectories ?? [];
+        const parsed = parseSessionQuery(list.query);
+        let candidates = summaries.filter(
+          (summary) =>
+            !isEmptyTrajectory(summary) &&
+            matchesStructuredFilters(summary, parsed),
+        );
+        const text = parsed.text.toLowerCase();
+        if (text) {
+          try {
+            const ids = new Set(
+              await backend.searchTrajectories(list.source, text),
+            );
+            candidates = candidates.filter((summary) => ids.has(summary.id));
+          } catch {
+            // Keep the structural count when the index is unavailable.
+          }
+        }
+        return [list.id, candidates.length] as const;
+      }),
+    ).then((entries) => {
+      if (active) setSmartListCounts(Object.fromEntries(entries));
+    });
+    return () => {
+      active = false;
+    };
+  }, [library, smartLists]);
 
   const selectSource = (next: TrajectorySource) => {
     setSource(next);
@@ -617,12 +763,163 @@ export default function App() {
     }, 1600);
   };
 
+  const copyRowTrajectory = async (trajectory: TrajectorySummary) => {
+    try {
+      const stored = await backend.loadTrajectory(source, trajectory.id);
+      if (!stored || !navigator.clipboard?.writeText) return;
+      await navigator.clipboard.writeText(
+        JSON.stringify(stored.records, null, 2),
+      );
+      setRowCopied(trajectory.id);
+      if (rowCopyTimer.current !== undefined) {
+        window.clearTimeout(rowCopyTimer.current);
+      }
+      rowCopyTimer.current = window.setTimeout(() => setRowCopied(null), 1400);
+    } catch {
+      // Row-level copy is a convenience; failures stay quiet.
+    }
+  };
+
+  const revealSelected = () => {
+    if (!selectedSummary?.path) return;
+    void revealItemInDir(selectedSummary.path).catch(() => {
+      // Reveal is best-effort; the path stays visible in the Inspector.
+    });
+  };
+  const canReveal = RUNNING_IN_TAURI && Boolean(selectedSummary?.path);
+
+  const dismissWelcome = () => {
+    try {
+      window.localStorage.setItem(WELCOME_KEY, "1");
+    } catch {
+      // The welcome stays dismissed for this run when storage is unavailable.
+    }
+    setWelcomeVisible(false);
+  };
+
+  const currentSearchSaved = smartLists.some(
+    (list) => list.source === source && list.query === query.trim(),
+  );
+  const saveCurrentSearch = () => {
+    const trimmed = query.trim();
+    if (!trimmed || currentSearchSaved) return;
+    const next = [
+      ...smartLists,
+      {
+        id: newSmartListId(),
+        name: trimmed,
+        source,
+        query: trimmed,
+      },
+    ];
+    setSmartLists(next);
+    saveSmartLists(next);
+  };
+  const removeSmartList = (id: string) => {
+    const next = smartLists.filter((list) => list.id !== id);
+    setSmartLists(next);
+    saveSmartLists(next);
+  };
+  const openSmartList = (list: SmartList) => {
+    if (list.source === source) {
+      setQuery(list.query);
+    } else {
+      // Applied by the source-change effect that otherwise clears the query.
+      pendingQueryRef.current = list.query;
+      setSource(list.source);
+    }
+    setSessionsVisible(true);
+  };
+  const activeSmartList = smartLists.find(
+    (list) => list.source === source && list.query === query.trim() && query.trim(),
+  );
+
+  const paletteSessions = useMemo<PaletteSession[]>(() => {
+    if (!library) return [];
+    return SOURCES.flatMap((item) => {
+      const summaries = library.sources[item.id]?.trajectories ?? [];
+      return summaries
+        .filter((summary) => !isEmptyTrajectory(summary))
+        .map((summary) => ({
+          source: item.id,
+          id: summary.id,
+          title: trajectoryTitle(summary),
+          project: projectName(summary),
+          model: cleanModelName(summary.model),
+          dateLabel: formatSessionDate(summary.updatedAt),
+          updatedAt: summary.updatedAt,
+        }));
+    }).sort((left, right) =>
+      (right.updatedAt ?? "").localeCompare(left.updatedAt ?? ""),
+    );
+  }, [library]);
+
+  const paletteActions: PaletteAction[] = (() => {
+    const actions: PaletteAction[] = [
+      {
+        id: "refresh-source",
+        label: `Refresh ${sourceInfo.label}`,
+        run: () => void syncOne(source),
+      },
+      {
+        id: "refresh-all",
+        label: "Refresh every agent",
+        run: () => void syncAll(),
+      },
+      {
+        id: "toggle-theme",
+        label: `Switch to the ${theme === "dark" ? "light" : "dark"} appearance`,
+        run: () => setTheme((value) => (value === "dark" ? "light" : "dark")),
+      },
+      {
+        id: "toggle-inspector",
+        label: inspectorOpen ? "Hide the Inspector" : "Show the Inspector",
+        hint: "⌘I",
+        run: () => setInspectorOpen((value) => !value),
+      },
+      {
+        id: "toggle-empties",
+        label: showEmpties ? "Hide empty sessions" : "Show empty sessions",
+        run: () => setShowEmpties((value) => !value),
+      },
+    ];
+    if (selectedTrajectory) {
+      actions.push({
+        id: "copy-json",
+        label: "Copy session as JSON",
+        run: () => void copyTrajectory(),
+      });
+    }
+    if (canReveal) {
+      actions.push({
+        id: "reveal",
+        label: "Reveal session in Finder",
+        run: revealSelected,
+      });
+    }
+    return actions;
+  })();
+
+  const stats = selectedTrajectory
+    ? trajectoryStats(selectedTrajectory.records)
+    : undefined;
+  const selectedModel = cleanModelName(
+    selectedSummary?.model ?? undefined,
+  );
+  const selectedProject = selectedSummary
+    ? projectName(selectedSummary)
+    : undefined;
+
   const copyLabel =
     copyStatus === "copied"
-      ? "Copied normalized trajectory"
+      ? "Copied session JSON"
       : copyStatus === "error"
-        ? "Could not copy normalized trajectory"
-        : "Copy normalized trajectory";
+        ? "Couldn't copy session JSON"
+        : "Copy session as JSON";
+
+  const syncingLabels = SOURCES.filter((item) => syncing.has(item.id)).map(
+    (item) => item.label,
+  );
 
   const appClass = [
     "app-shell",
@@ -672,15 +969,16 @@ export default function App() {
             <LineSquiggle size={13} />
           </span>
           <span className="wordmark">Trajectories</span>
-          {globalSync ? (
-            <span className="sync-status" role="status">
-              <Spinner size={11} />
-              Syncing {syncing.size ? `${syncing.size} source` : "sources"}
-              {syncing.size === 1 ? "" : "s"}…
-            </span>
-          ) : null}
         </div>
         <div className="titlebar-right">
+          <button
+            className={`icon-button ${inspectorOpen ? "toggled" : ""}`}
+            aria-label={inspectorOpen ? "Hide the Inspector" : "Show the Inspector"}
+            title={`${inspectorOpen ? "Hide" : "Show"} the Inspector (⌘I)`}
+            onClick={() => setInspectorOpen((value) => !value)}
+          >
+            <Info size={15} />
+          </button>
           <button
             className="icon-button"
             aria-label={`Use ${theme === "dark" ? "light" : "dark"} appearance`}
@@ -692,62 +990,145 @@ export default function App() {
             {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
           </button>
         </div>
+        {syncing.size > 0 || globalSync ? (
+          <>
+            <div
+              className={`sync-progress${
+                globalSync && syncProgress ? "" : " is-indeterminate"
+              }`}
+              title={
+                syncingLabels.length
+                  ? `Importing ${syncingLabels.join(", ")}…`
+                  : "Importing sessions…"
+              }
+              aria-hidden="true"
+            >
+              <i
+                style={
+                  globalSync && syncProgress
+                    ? {
+                        width: `${Math.max(
+                          4,
+                          (syncProgress.done / syncProgress.total) * 100,
+                        )}%`,
+                      }
+                    : undefined
+                }
+              />
+            </div>
+            <span className="visually-hidden" role="status">
+              Importing sessions
+              {syncingLabels.length ? ` from ${syncingLabels.join(", ")}` : ""}…
+            </span>
+          </>
+        ) : null}
       </header>
 
       <main className="three-pane">
         <nav className="source-sidebar" aria-label="Coding agents">
-          <div className="source-heading sidebar-heading-row">
-            <h1>Agents</h1>
-            <button
-              className="header-action"
-              title="Refresh all coding agents"
-              disabled={globalSync || syncing.size > 0}
-              onClick={() => void syncAll()}
-            >
-              <RefreshCw size={13} />
-              Refresh all
-            </button>
-          </div>
-          <div className="source-tabs">
-            {visibleSources.map((item) => {
-              const current = library?.sources[item.id];
-              const active = item.id === source;
-              const isSyncing = syncing.has(item.id);
-              return (
-                <div
-                  key={item.id}
-                  className={`source-tab ${active ? "selected" : ""}`}
-                  style={
-                    { "--source-accent": item.accent } as CSSProperties
-                  }
-                >
-                  <button
-                    className="source-select"
-                    aria-current={active ? "page" : undefined}
-                    onClick={() => selectSource(item.id)}
+          <div className="sidebar-scroll">
+            <div className="source-heading sidebar-heading-row">
+              <h1>Agents</h1>
+              <button
+                className="header-action"
+                title="Refresh all coding agents"
+                disabled={globalSync || syncing.size > 0}
+                onClick={() => void syncAll()}
+              >
+                <RefreshCw size={13} />
+                Refresh all
+              </button>
+            </div>
+            <div className="source-tabs">
+              {visibleSources.map((item) => {
+                const current = library?.sources[item.id];
+                const active = item.id === source && !activeSmartList;
+                const isSyncing = syncing.has(item.id);
+                return (
+                  <div
+                    key={item.id}
+                    className={`source-tab ${active ? "selected" : ""}`}
+                    style={
+                      { "--source-accent": item.accent } as CSSProperties
+                    }
                   >
-                    <span className="source-mark">
-                      <SourceIcon source={item.id} />
-                    </span>
-                    <span className="source-name">{item.label}</span>
-                    {isSyncing ? (
-                      <Spinner size={12} />
-                    ) : current?.error ? (
-                      <span
-                        className="source-error-dot"
-                        title={current.error}
-                        aria-label="Sync error"
-                      />
-                    ) : current ? (
-                      <span className="source-count">
-                        {current.trajectories.length}
-                        {current.complete ? "" : "+"}
+                    <button
+                      className="source-select"
+                      aria-current={active ? "page" : undefined}
+                      onClick={() => {
+                        setQuery("");
+                        selectSource(item.id);
+                      }}
+                    >
+                      <span className="source-mark">
+                        <SourceIcon source={item.id} />
                       </span>
-                    ) : null}
-                  </button>
+                      <span className="source-name">{item.label}</span>
+                      {isSyncing ? (
+                        <Spinner size={12} />
+                      ) : current?.error ? (
+                        <span
+                          className="source-error-dot"
+                          title={current.error}
+                          aria-label="Sync error"
+                        />
+                      ) : current ? (
+                        <span className="source-count">
+                          {current.trajectories.length.toLocaleString()}
+                          {current.complete ? "" : "+"}
+                        </span>
+                      ) : null}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            {smartLists.length ? (
+              <>
+                <div className="sidebar-section-label">Smart Lists</div>
+                <div className="source-tabs smart-lists">
+                  {smartLists.map((list) => {
+                    const active =
+                      list.source === source && list.query === query.trim();
+                    const count = smartListCounts[list.id];
+                    return (
+                      <div
+                        key={list.id}
+                        className={`source-tab smart-list ${
+                          active ? "selected" : ""
+                        }`}
+                      >
+                        <button
+                          className="source-select"
+                          title={`${
+                            sourceDefinition(list.source).label
+                          } · ${list.query}`}
+                          onClick={() => openSmartList(list)}
+                        >
+                          <span className="smart-list-mark">
+                            <Star size={12} />
+                          </span>
+                          <span className="source-name">{list.name}</span>
+                          <span className="source-count">
+                            {count !== undefined
+                              ? count.toLocaleString()
+                              : ""}
+                          </span>
+                        </button>
+                        <button
+                          className="smart-list-remove"
+                          aria-label={`Delete smart list ${list.name}`}
+                          title="Delete smart list"
+                          onClick={() => removeSmartList(list.id)}
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
+              </>
+            ) : null}
           </div>
           <div className="source-options">
             <label>
@@ -777,7 +1158,7 @@ export default function App() {
                   >
                     {sourceLibrary.complete
                       ? `Updated ${formatSessionDate(sourceLibrary.syncedAt)}`
-                      : "Partial cache"}
+                      : "Still importing…"}
                   </time>
                 ) : null}
                 <button
@@ -801,7 +1182,7 @@ export default function App() {
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={
                   sourceLibrary
-                    ? `Search ${sourceLibrary.trajectories.length}${
+                    ? `Search ${sourceLibrary.trajectories.length.toLocaleString()}${
                         sourceLibrary.complete ? "" : " cached"
                       } ${
                         sourceLibrary.trajectories.length === 1
@@ -811,7 +1192,7 @@ export default function App() {
                     : "Search sessions"
                 }
                 aria-label="Search sessions"
-                title="Search sessions (⌘⇧F)"
+                title="Search sessions (⌘⇧F) — try model: or project:"
               />
               {query ? (
                 <button
@@ -824,6 +1205,28 @@ export default function App() {
                 </button>
               ) : null}
             </label>
+            {queryActive && !searchPending && !searchError ? (
+              <div className="filter-status">
+                <span>
+                  {filtered.length.toLocaleString()} of{" "}
+                  {trajectories.length.toLocaleString()} session
+                  {trajectories.length === 1 ? "" : "s"}
+                </span>
+                {!currentSearchSaved ? (
+                  <button
+                    type="button"
+                    className="filter-save"
+                    title="Keep this search in the sidebar"
+                    onClick={saveCurrentSearch}
+                  >
+                    <Star size={11} />
+                    Save search
+                  </button>
+                ) : (
+                  <span className="filter-saved">Saved</span>
+                )}
+              </div>
+            ) : null}
           </div>
 
           <div className="pane-banners">
@@ -859,7 +1262,7 @@ export default function App() {
           >
             {fatalError ? (
               <div className="pane-empty">
-                <strong>Could not open the local library</strong>
+                <strong>Couldn't open the local library</strong>
                 <span>{fatalError}</span>
                 <button
                   className="primary-button"
@@ -872,90 +1275,142 @@ export default function App() {
               <div className="pane-empty">
                 <Spinner size={18} />
                 <strong>Finding local sessions…</strong>
-                <span>Normalizing the latest trajectories from {sourceInfo.label}.</span>
+                <span>Reading the latest sessions from {sourceInfo.label}.</span>
               </div>
             ) : searchPending ? (
               <div className="pane-empty">
                 <Spinner size={18} />
-                <strong>Searching cached sessions…</strong>
+                <strong>Searching sessions…</strong>
               </div>
             ) : searchError ? (
               <div className="pane-empty" role="alert">
-                <strong>Could not search cached sessions</strong>
+                <strong>Couldn't search sessions</strong>
                 <span>{searchError}</span>
               </div>
-            ) : filtered.length ? (
-              <div
-                className="session-virtual-list"
-                role="presentation"
-                style={{ height: sessionVirtualizer.getTotalSize() }}
-              >
-                {sessionVirtualizer.getVirtualItems().map((virtualRow) => {
-                  const trajectory = filtered[virtualRow.index];
-                  if (!trajectory) return null;
-                  const active = trajectory.id === selectedSummary?.id;
-                  return (
-                    <div
-                      key={virtualRow.key}
-                      ref={sessionVirtualizer.measureElement}
-                      className="session-virtual-item"
-                      data-index={virtualRow.index}
-                      role="listitem"
-                      aria-posinset={virtualRow.index + 1}
-                      aria-setsize={filtered.length}
-                      style={{
-                        transform: `translateY(${virtualRow.start}px)`,
-                      }}
-                    >
-                      <button
-                        className={`session-row ${
-                          trajectory.syncError ? "has-sync-error" : ""
-                        } ${active ? "selected" : ""}`}
-                        aria-current={active ? "true" : undefined}
-                        onClick={() => selectTrajectory(trajectory)}
+            ) : filtered.length || hiddenEmptyCount ? (
+              <>
+                <div
+                  className="session-virtual-list"
+                  role="presentation"
+                  style={{ height: sessionVirtualizer.getTotalSize() }}
+                >
+                  {sessionVirtualizer.getVirtualItems().map((virtualRow) => {
+                    const trajectory = filtered[virtualRow.index];
+                    if (!trajectory) return null;
+                    const active = trajectory.id === selectedSummary?.id;
+                    const empty = isEmptyTrajectory(trajectory);
+                    const model = cleanModelName(trajectory.model);
+                    const project = projectName(trajectory);
+                    return (
+                      <div
+                        key={virtualRow.key}
+                        ref={sessionVirtualizer.measureElement}
+                        className="session-virtual-item"
+                        data-index={virtualRow.index}
+                        role="listitem"
+                        aria-posinset={virtualRow.index + 1}
+                        aria-setsize={filtered.length}
+                        style={{
+                          transform: `translateY(${virtualRow.start}px)`,
+                        }}
                       >
-                        <span className="session-row-top">
-                          <strong>{trajectoryTitle(trajectory)}</strong>
-                        </span>
-                        <span className="session-row-bottom">
-                          <time dateTime={trajectory.updatedAt}>
-                            {formatSessionDate(trajectory.updatedAt)}
-                          </time>
-                          <span>{trajectorySubtitle(trajectory)}</span>
-                          {trajectory.model ? (
-                            <span className="row-model">{trajectory.model}</span>
-                          ) : null}
-                          {trajectory.syncError ? (
-                            <span className="row-error">
-                              Could not normalize
+                        <button
+                          className={`session-row ${
+                            trajectory.syncError ? "has-sync-error" : ""
+                          } ${active ? "selected" : ""}`}
+                          aria-current={active ? "true" : undefined}
+                          onClick={() => selectTrajectory(trajectory)}
+                        >
+                          <span className="session-row-title">
+                            {trajectoryTitle(trajectory)}
+                          </span>
+                          <span className="session-row-meta">
+                            <span className="session-row-facts">
+                              <DotSeparated>
+                                {[
+                                  project,
+                                  model,
+                                  trajectory.syncError && !empty
+                                    ? "Couldn't read"
+                                    : null,
+                                ]}
+                              </DotSeparated>
                             </span>
-                          ) : null}
-                        </span>
+                            <time dateTime={trajectory.updatedAt}>
+                              {formatSessionDate(trajectory.updatedAt)}
+                            </time>
+                          </span>
+                        </button>
+                        {!empty ? (
+                          <button
+                            type="button"
+                            className={`row-copy${
+                              rowCopied === trajectory.id ? " is-copied" : ""
+                            }`}
+                            aria-label={`Copy ${trajectoryTitle(
+                              trajectory,
+                            )} as JSON`}
+                            title="Copy session as JSON"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void copyRowTrajectory(trajectory);
+                            }}
+                          >
+                            {rowCopied === trajectory.id ? (
+                              <Check size={12} />
+                            ) : (
+                              <Copy size={12} />
+                            )}
+                          </button>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+                {hiddenEmptyCount ? (
+                  <div className="session-list-footer">
+                    {showEmpties ? (
+                      <button type="button" onClick={() => setShowEmpties(false)}>
+                        Hide {hiddenEmptyCount.toLocaleString()} empty session
+                        {hiddenEmptyCount === 1 ? "" : "s"}
                       </button>
-                    </div>
-                  );
-                })}
-              </div>
+                    ) : (
+                      <>
+                        <span>
+                          {hiddenEmptyCount.toLocaleString()} empty session
+                          {hiddenEmptyCount === 1 ? "" : "s"} hidden
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowEmpties(true)}
+                        >
+                          Show
+                        </button>
+                      </>
+                    )}
+                  </div>
+                ) : null}
+              </>
             ) : (
               <div className="pane-empty">
-                {normalizedQuery ? <Search size={20} /> : <SourceIcon source={source} size={22} />}
+                {queryActive ? <Search size={20} /> : <SourceIcon source={source} size={22} />}
                 <strong>
-                  {normalizedQuery ? "No matching sessions" : `No ${sourceInfo.label} sessions`}
+                  {queryActive ? "No matching sessions" : `No ${sourceInfo.label} sessions`}
                 </strong>
                 <span>
-                  {normalizedQuery
-                    ? "Try a title, path, model, message, or tool name."
-                    : "Discovered agent trajectories will appear here."}
+                  {queryActive
+                    ? "Try a title, path, model, message, or tool name — or model: and project: filters."
+                    : `Sessions from ${sourceInfo.label} will appear here.`}
                 </span>
               </div>
             )}
           </div>
         </section>
 
-        <section className="content-pane" aria-label="Trajectory">
+        <section className="content-pane" aria-label="Session">
           {fatalError ? (
             <div className="content-empty" role="alert">
-              <strong>Could not open the local library</strong>
+              <strong>Couldn't open the local library</strong>
               <span>{fatalError}</span>
               <button
                 className="primary-button"
@@ -966,135 +1421,203 @@ export default function App() {
             </div>
           ) : selectedSummary ? (
             <>
-              <header className="content-heading">
-                <div className="mobile-navigation">
-                  {!sourcesVisible ? (
-                    <button
-                      className="icon-button"
-                      aria-label="Show sources"
-                      onClick={() => setSourcesVisible(true)}
+              <div className="content-main">
+                <header className="content-heading">
+                  <div className="mobile-navigation">
+                    {!sourcesVisible ? (
+                      <button
+                        className="icon-button"
+                        aria-label="Show sources"
+                        onClick={() => setSourcesVisible(true)}
+                      >
+                        <ChevronRight size={15} />
+                      </button>
+                    ) : null}
+                    {!sessionsVisible ? (
+                      <button
+                        className="icon-button"
+                        aria-label="Show sessions"
+                        onClick={() => setSessionsVisible(true)}
+                      >
+                        <ChevronLeft size={15} />
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className="content-title">
+                    <span
+                      className="content-source-mark"
+                      style={
+                        { "--source-accent": sourceInfo.accent } as CSSProperties
+                      }
                     >
-                      <ChevronRight size={15} />
-                    </button>
-                  ) : null}
-                  {!sessionsVisible ? (
-                    <button
-                      className="icon-button"
-                      aria-label="Show sessions"
-                      onClick={() => setSessionsVisible(true)}
-                    >
-                      <ChevronLeft size={15} />
-                    </button>
-                  ) : null}
-                </div>
-                <div className="content-title">
-                  <span
-                    className="content-source-mark"
-                    style={
-                      { "--source-accent": sourceInfo.accent } as CSSProperties
-                    }
+                      <SourceIcon source={source} size={14} />
+                    </span>
+                    <div>
+                      <h2>{trajectoryTitle(selectedSummary)}</h2>
+                      <p className="content-stats">
+                        <DotSeparated>
+                          {stats
+                            ? [
+                                `${stats.messages} message${
+                                  stats.messages === 1 ? "" : "s"
+                                }`,
+                                stats.toolCalls
+                                  ? `${stats.toolCalls} tool${
+                                      stats.toolCalls === 1 ? "" : "s"
+                                    }`
+                                  : null,
+                                formatDuration(stats.durationMs),
+                                selectedModel ? (
+                                  <span
+                                    className="stat-model"
+                                    title={selectedSummary.model}
+                                  >
+                                    {selectedModel}
+                                  </span>
+                                ) : null,
+                                selectedProject,
+                                <time dateTime={selectedSummary.updatedAt}>
+                                  {formatSessionDate(selectedSummary.updatedAt)}
+                                </time>,
+                              ]
+                            : [
+                                sourceInfo.label,
+                                <time dateTime={selectedSummary.updatedAt}>
+                                  {formatSessionDate(selectedSummary.updatedAt)}
+                                </time>,
+                              ]}
+                        </DotSeparated>
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    className={`icon-button${
+                      copyStatus === "error" ? " copy-error" : ""
+                    }`}
+                    aria-label={copyLabel}
+                    title={copyLabel}
+                    disabled={!selectedTrajectory}
+                    onClick={() => void copyTrajectory()}
                   >
-                    <SourceIcon source={source} size={14} />
+                    {copyStatus === "copied" ? (
+                      <Check size={15} />
+                    ) : copyStatus === "error" ? (
+                      <X size={15} />
+                    ) : (
+                      <Copy size={15} />
+                    )}
+                  </button>
+                  <span className="visually-hidden" role="status">
+                    {copyStatus === "copied"
+                      ? "Session JSON copied"
+                      : copyStatus === "error"
+                        ? "Couldn't copy session JSON"
+                        : ""}
                   </span>
-                  <div>
-                    <h2>{trajectoryTitle(selectedSummary)}</h2>
-                    <p>
-                      {sourceInfo.label}
-                      <span>·</span>
-                      <time dateTime={selectedSummary.updatedAt}>
-                        {formatSessionDate(selectedSummary.updatedAt)}
-                      </time>
-                    </p>
-                  </div>
-                </div>
-                <button
-                  className={`icon-button${
-                    copyStatus === "error" ? " copy-error" : ""
-                  }`}
-                  aria-label={copyLabel}
-                  title={copyLabel}
-                  disabled={!selectedTrajectory}
-                  onClick={() => void copyTrajectory()}
+                </header>
+                <TrajectoryFind
+                  active={selectedTrajectory !== null}
+                  root={trajectoryScrollElement}
+                  resetKey={
+                    selectedSummary
+                      ? `${source}:${selectedSummary.id}`
+                      : undefined
+                  }
+                  onOpenChange={setTrajectoryFindOpen}
+                />
+                <div
+                  ref={setTrajectoryScrollElement}
+                  className="trajectory-scroll"
+                  aria-busy={!selectedTrajectory && !trajectoryError}
                 >
-                  {copyStatus === "copied" ? (
-                    <Check size={15} />
-                  ) : copyStatus === "error" ? (
-                    <X size={15} />
+                  {trajectoryError ? (
+                    <div className="content-empty" role="alert">
+                      <strong>Couldn't load this session</strong>
+                      <span>{trajectoryError}</span>
+                    </div>
+                  ) : selectedTrajectory ? (
+                    <TrajectoryRenderer
+                      key={`${source}:${selectedTrajectory.id}`}
+                      trajectory={selectedTrajectory}
+                      assistantLabel={sourceInfo.label}
+                      chrome="minimal"
+                      onOpenUrl={RUNNING_IN_TAURI ? openUrl : undefined}
+                      scrollElement={
+                        trajectoryFindOpen ? undefined : trajectoryScrollElement
+                      }
+                    />
                   ) : (
-                    <Copy size={15} />
+                    <div className="content-empty">
+                      <Spinner size={18} />
+                      <strong>Loading session…</strong>
+                    </div>
                   )}
-                </button>
-                <span className="visually-hidden" role="status">
-                  {copyStatus === "copied"
-                    ? "Normalized trajectory copied"
-                    : copyStatus === "error"
-                      ? "Could not copy normalized trajectory"
-                      : ""}
-                </span>
-              </header>
-              <TrajectoryFind
-                active={selectedTrajectory !== null}
-                root={trajectoryScrollElement}
-                resetKey={
-                  selectedSummary
-                    ? `${source}:${selectedSummary.id}`
-                    : undefined
-                }
-                onOpenChange={setTrajectoryFindOpen}
-              />
-              <div
-                ref={setTrajectoryScrollElement}
-                className="trajectory-scroll"
-                aria-busy={!selectedTrajectory && !trajectoryError}
-              >
-                {trajectoryError ? (
-                  <div className="content-empty" role="alert">
-                    <strong>Could not load this trajectory</strong>
-                    <span>{trajectoryError}</span>
-                  </div>
-                ) : selectedTrajectory ? (
-                  <TrajectoryRenderer
-                    key={`${source}:${selectedTrajectory.id}`}
-                    trajectory={selectedTrajectory}
-                    assistantLabel={sourceInfo.label}
-                    loadOriginalTrajectory={
-                      originalTrajectoryAvailable
-                        ? () =>
-                            backend.loadOriginalTrajectory(
-                              selectedTrajectory.source,
-                              selectedTrajectory.id,
-                            )
-                        : undefined
-                    }
-                    onOpenUrl={RUNNING_IN_TAURI ? openUrl : undefined}
-                    metadataCollapsed={metadataCollapsed}
-                    onMetadataCollapsedChange={setMetadataCollapsed}
-                    scrollElement={
-                      trajectoryFindOpen ? undefined : trajectoryScrollElement
-                    }
-                  />
-                ) : (
-                  <div className="content-empty">
-                    <Spinner size={18} />
-                    <strong>Loading trajectory…</strong>
-                  </div>
-                )}
+                </div>
               </div>
+              {inspectorOpen ? (
+                <Inspector
+                  summary={selectedSummary}
+                  trajectory={selectedTrajectory}
+                  sourceLabel={sourceInfo.label}
+                  canReveal={canReveal}
+                  onReveal={revealSelected}
+                  originalTrajectoryAvailable={originalTrajectoryAvailable}
+                  loadOriginalTrajectory={
+                    originalTrajectoryAvailable && selectedTrajectory
+                      ? () =>
+                          backend.loadOriginalTrajectory(
+                            selectedTrajectory.source,
+                            selectedTrajectory.id,
+                          )
+                      : undefined
+                  }
+                  onClose={() => setInspectorOpen(false)}
+                />
+              ) : null}
             </>
           ) : (
             <div className="content-empty">
               <span className="empty-glyph" aria-hidden="true">
                 <LineSquiggle size={34} strokeWidth={1.5} />
               </span>
-              <strong>Select a trajectory</strong>
+              <strong>Select a session</strong>
               <span>
-                Agent messages, reasoning, tool activity, and normalization
-                metadata will appear here.
+                What you asked, what the agent did, and what came back will
+                appear here.
               </span>
             </div>
           )}
         </section>
       </main>
+      {welcomeVisible && !fatalError ? (
+        <Welcome library={library} syncing={syncing} onDone={dismissWelcome} />
+      ) : null}
+      <CommandPalette
+        open={paletteOpen}
+        sessions={paletteSessions}
+        actions={paletteActions}
+        makeSearchAction={(text) => ({
+          id: "search-current",
+          label: `Search ${sourceInfo.label} for “${text}”`,
+          hint: "⏎",
+          run: () => {
+            setSessionsVisible(true);
+            setQuery(text);
+            window.requestAnimationFrame(() => {
+              sessionSearchRef.current?.focus();
+            });
+          },
+        })}
+        onOpenSession={(session) => {
+          setSource(session.source);
+          setSessionsVisible(true);
+          setSelectedIds((current) => ({
+            ...current,
+            [session.source]: session.id,
+          }));
+        }}
+        onClose={() => setPaletteOpen(false)}
+      />
     </div>
   );
 }

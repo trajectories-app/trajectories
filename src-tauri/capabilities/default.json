@@ -12,6 +12,10 @@
         { "url": "http://*" },
         { "url": "mailto:*" }
       ]
+    },
+    {
+      "identifier": "opener:allow-reveal-item-in-dir",
+      "allow": [{ "path": "**" }]
     }
   ]
 }

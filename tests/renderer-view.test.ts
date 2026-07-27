@@ -54,9 +54,13 @@ test("activity and raw disclosures start collapsed with deferred bodies", () => 
   assert.match(markup, /<details class="trj-activity trj-reasoning">/);
   assert.match(
     markup,
-    /Reasoning<\/span><span class="trj-activity-meta">\d+ chars<\/span>/,
+    /class="trj-activity-title">Thought for 1s<\/span>/,
   );
-  assert.match(markup, /<details class="trj-activity trj-tool">/);
+  assert.match(markup, /<details class="trj-activity trj-action">/);
+  assert.match(
+    markup,
+    /class="trj-activity-title"[^>]*>Custom tool<\/span><span class="trj-activity-meta">1 line<\/span>/,
+  );
   assert.match(markup, /<details class="trj-diagnostics">/);
   assert.match(markup, /<details class="trj-raw">/);
   assert.match(markup, /<details class="trj-raw trj-original">/);
@@ -84,6 +88,19 @@ test("available original trajectories remain unloaded until expanded", () => {
   assert.match(markup, /<details class="trj-raw trj-original">/);
   assert.doesNotMatch(markup, /deferred original/);
   assert.equal(loads, 0);
+});
+
+test("minimal chrome renders the conversation without overview or raw views", () => {
+  const markup = renderToStaticMarkup(
+    createElement(TrajectoryRenderer, { trajectory, chrome: "minimal" }),
+  );
+
+  assert.doesNotMatch(markup, /trj-overview/);
+  assert.doesNotMatch(markup, /trj-diagnostics/);
+  assert.doesNotMatch(markup, /trj-raw/);
+  assert.doesNotMatch(markup, /Could not normalize/);
+  assert.match(markup, /Part of this session couldn&#x27;t be read/);
+  assert.match(markup, /class="trj-activity-title">Thought for 1s<\/span>/);
 });
 
 test("empty trajectories show only the empty-records placeholder", () => {

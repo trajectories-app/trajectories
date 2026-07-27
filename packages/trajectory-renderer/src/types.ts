@@ -64,6 +64,8 @@ export interface ReasoningTimelineItem {
   key: string;
   content: string;
   timestamp: string;
+  /** Time until the next record, when both timestamps are usable. */
+  durationMs?: number;
 }
 
 export interface ToolTimelineItem {
@@ -83,6 +85,18 @@ export type TrajectoryTimelineItem =
   | MessageTimelineItem
   | ReasoningTimelineItem
   | ToolTimelineItem;
+
+/** A run of consecutive tool calls, presented as one activity cluster. */
+export interface ToolGroupTimelineItem {
+  type: "tools";
+  key: string;
+  tools: ToolTimelineItem[];
+}
+
+export type TrajectoryViewItem =
+  | MessageTimelineItem
+  | ReasoningTimelineItem
+  | ToolGroupTimelineItem;
 
 export interface TrajectoryStats {
   messages: number;

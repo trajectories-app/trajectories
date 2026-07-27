@@ -26,6 +26,11 @@
   --trj-warning-text: #c4b496;
   --trj-warning-strong: #d3be91;
   --trj-warning-muted: #827966;
+  --trj-diff-add-text: #a7d4b6;
+  --trj-diff-add-surface: rgba(80, 160, 110, 0.14);
+  --trj-diff-del-text: #dfa9a2;
+  --trj-diff-del-surface: rgba(190, 90, 80, 0.12);
+  --trj-turnbar-surface: rgba(28, 31, 30, 0.82);
   --trj-font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
   --trj-control-radius: 7px;
   --trj-card-radius: 8px;
@@ -328,6 +333,234 @@ details[open] > summary .trj-chevron {
   border: 1px solid var(--trj-line);
   border-radius: var(--trj-card-radius);
   background: var(--trj-inset-surface);
+}
+
+/* Verb-first activity rows */
+
+.trj-action-icon {
+  flex: 0 0 auto;
+  color: var(--trj-muted);
+}
+
+.trj-action > summary .trj-activity-title {
+  color: var(--trj-soft);
+}
+
+.trj-reasoning > summary {
+  color: var(--trj-quiet-text);
+}
+
+.trj-reasoning > summary .trj-activity-title {
+  color: inherit;
+}
+
+/* Clusters of consecutive tool calls */
+
+.trj-cluster {
+  overflow: hidden;
+  border: 1px solid var(--trj-line);
+  border-radius: var(--trj-card-radius);
+  background: var(--trj-card);
+}
+
+.trj-cluster > summary {
+  padding: 7px 10px;
+  border-radius: 0;
+  color: var(--trj-soft);
+  font-weight: 550;
+}
+
+.trj-cluster[open] > summary {
+  border-bottom: 1px solid var(--trj-line);
+}
+
+.trj-cluster-body {
+  padding: 3px 4px 4px;
+}
+
+.trj-cluster-body .trj-activity > summary {
+  padding-left: 10px;
+}
+
+.trj-cluster-body .trj-payload,
+.trj-cluster-body .trj-diff {
+  margin-right: 6px;
+}
+
+/* Inline diff preview for edit-style tool calls */
+
+.trj-diff {
+  display: block;
+  margin: 3px 8px 8px var(--trj-detail-indent);
+  overflow: auto;
+  max-height: 420px;
+  padding: 6px 0;
+  border: 1px solid var(--trj-line);
+  border-radius: var(--trj-card-radius);
+  background: var(--trj-inset-surface);
+}
+
+.trj-diff-line {
+  display: flex;
+  gap: 9px;
+  padding: 0 12px;
+  font-family: var(--trj-font-mono);
+  font-size: 11px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.trj-diff-line > span {
+  flex: 0 0 auto;
+  user-select: none;
+  opacity: 0.75;
+}
+
+.trj-diff-line.is-del {
+  color: var(--trj-diff-del-text);
+  background: var(--trj-diff-del-surface);
+}
+
+.trj-diff-line.is-add {
+  color: var(--trj-diff-add-text);
+  background: var(--trj-diff-add-surface);
+}
+
+/* "Show n more lines" fold affordance */
+
+.trj-fold {
+  display: block;
+  width: 100%;
+  padding: 5px 10px 7px;
+  border: 0;
+  border-top: 1px dashed var(--trj-line);
+  color: var(--trj-accent);
+  background: transparent;
+  font: inherit;
+  font-size: var(--trj-caption-font-size);
+  text-align: left;
+  cursor: pointer;
+}
+
+.trj-fold:hover {
+  background: var(--trj-hover-surface);
+}
+
+.trj-fold:focus-visible {
+  outline: 2px solid var(--trj-accent);
+  outline-offset: -2px;
+}
+
+/* Sticky prompt navigation for long sessions */
+
+.trj-turnbar {
+  position: sticky;
+  z-index: 4;
+  top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 5px 6px;
+  border: 1px solid var(--trj-line);
+  border-radius: 9px;
+  background: var(--trj-turnbar-surface);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 14%);
+}
+
+.trj-turnbar-step {
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  color: var(--trj-muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.trj-turnbar-step:hover:not(:disabled) {
+  color: var(--trj-text);
+  background: var(--trj-hover-surface);
+}
+
+.trj-turnbar-step:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.trj-turnbar-current {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--trj-soft);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.trj-turnbar-current:hover {
+  color: var(--trj-text);
+}
+
+.trj-turnbar-count {
+  flex: 0 0 auto;
+  color: var(--trj-quiet-text);
+  font-size: var(--trj-caption-font-size);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.trj-turnbar-text {
+  overflow: hidden;
+  font-size: var(--trj-small-font-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trj-turnbar-ticks {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+  padding: 0 2px;
+}
+
+.trj-turnbar-tick {
+  width: 5px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: var(--trj-line);
+  cursor: pointer;
+}
+
+.trj-turnbar-tick:hover {
+  background: var(--trj-muted);
+}
+
+.trj-turnbar-tick.is-current {
+  background: var(--trj-accent);
+}
+
+.trj-turnbar-step:focus-visible,
+.trj-turnbar-current:focus-visible,
+.trj-turnbar-tick:focus-visible {
+  outline: 2px solid var(--trj-accent);
+  outline-offset: -2px;
 }
 
 .trj-payload > span {
