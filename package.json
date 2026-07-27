@@ -1,0 +1,52 @@
+{
+  "name": "trajectories",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 1420",
+    "dev:tauri": "tauri dev",
+    "build:worker": "node scripts/build-worker.mjs",
+    "build:frontend": "npm run build:worker && npm run typecheck && vite build",
+    "build": "tauri build",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts tests/*.test.tsx",
+    "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "lint:rust": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
+    "format:check": "cargo fmt --manifest-path src-tauri/Cargo.toml --check",
+    "check": "npm run test && npm run build:frontend && npm run format:check && npm run lint:rust && npm run test:rust",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@letta-ai/trajectory": "0.2.1",
+    "@tanstack/react-virtual": "^3.14.8",
+    "@tauri-apps/api": "^2.11.1",
+    "@tauri-apps/plugin-opener": "^2.5.4",
+    "lucide-react": "^0.522.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.11.4",
+    "@testing-library/react": "16.3.2",
+    "@types/jsdom": "27.0.0",
+    "@types/node": "^22.10.5",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "esbuild": "^0.25.0",
+    "jsdom": "30.0.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5"
+  },
+  "optionalDependencies": {
+    "node-bin-darwin-arm64": "22.22.3",
+    "node-darwin-x64": "22.22.3"
+  }
+}

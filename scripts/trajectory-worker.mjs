@@ -1,0 +1,401 @@
+import {
+  listTrajectories,
+  normalizeCheckpoint,
+  normalizeTranscript,
+} from "@letta-ai/trajectory";
+import { DatabaseSync } from "node:sqlite";
+import {
+  createWriteStream,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+} from "node:fs";
+import { once } from "node:events";
+import { dirname, extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const SUPPORTED_SOURCES = [
+  "claude-code",
+  "codex",
+  "deepagents",
+  "hermes",
+  "letta-code",
+  "openclaw",
+  "openhands",
+  "pi",
+];
+
+const FILE_SOURCES = new Set([
+  "claude-code",
+  "codex",
+  "letta-code",
+  "openclaw",
+  "pi",
+]);
+// Bump this alongside Rust's migration fingerprint whenever normalization
+// behavior changes and unchanged native transcripts need to be reprocessed.
+const NORMALIZER_CACHE_VERSION = 2;
+
+/**
+ * Discover every trajectory for a source, respecting Trajectory's opaque
+ * cursor contract. A finite limit is used only for the first-launch preview.
+ */
+export async function discoverSource(source, limit) {
+  const items = [];
+  let cursor;
+  do {
+    const remaining = limit === undefined ? 250 : limit - items.length;
+    if (remaining <= 0) break;
+    const page = await listTrajectories({
+      source,
+      limit: Math.min(250, remaining),
+      ...(cursor ? { cursor } : {}),
+    });
+    items.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return items;
+}
+
+export async function normalizeListing(source, listing) {
+  let result;
+  if (source === "deepagents") {
+    result = await normalizeCheckpoint({
+      source,
+      checkpoint: { threadId: listing.id, path: listing.path },
+    });
+  } else {
+    const transcript = loadTranscript(source, listing);
+    result = normalizeTranscript({ source, transcript });
+  }
+
+  return {
+    ...listing,
+    source,
+    title: listing.title || deriveTitle(result.records, listing.id),
+    records: result.records,
+    diagnostics: result.diagnostics,
+  };
+}
+
+export async function syncSource(source, limit) {
+  const trajectories = [];
+  const footer = await streamSource(source, limit, new Map(), async (event) => {
+    if (event.kind === "trajectory") trajectories.push(event.trajectory);
+  });
+  return {
+    source,
+    trajectories,
+    syncedAt: footer.syncedAt,
+    complete: footer.complete,
+    ...(footer.error ? { error: footer.error } : {}),
+  };
+}
+
+export async function streamSource(
+  source,
+  limit,
+  known,
+  emit,
+  dependencies = {},
+) {
+  if (!SUPPORTED_SOURCES.includes(source)) {
+    throw new Error(`Unsupported trajectory source: ${source}`);
+  }
+
+  const syncedAt = new Date().toISOString();
+  let listings;
+  try {
+    listings = await (dependencies.discover ?? discoverSource)(source, limit);
+  } catch (error) {
+    const footer = {
+      kind: "complete",
+      source,
+      syncedAt,
+      complete: false,
+      error: errorMessage(error),
+    };
+    await emit(footer);
+    return footer;
+  }
+
+  for (let ordinal = 0; ordinal < listings.length; ordinal += 1) {
+    const listing = listings[ordinal];
+    const fingerprint = listingFingerprint(listing);
+    if (fingerprint && known.get(listing.id) === fingerprint) {
+      await emit({ kind: "unchanged", id: listing.id, ordinal, fingerprint });
+      continue;
+    }
+
+    let trajectory;
+    try {
+      trajectory = await (dependencies.normalize ?? normalizeListing)(
+        source,
+        listing,
+      );
+    } catch (error) {
+      trajectory = {
+        ...listing,
+        source,
+        title: listing.title || listing.id,
+        records: [{ role: "meta", source }],
+        diagnostics: [],
+        syncError: errorMessage(error),
+      };
+    }
+    await emit({
+      kind: "trajectory",
+      ordinal,
+      fingerprint,
+      searchText: trajectorySearchText(trajectory),
+      trajectory,
+    });
+  }
+
+  const footer = {
+    kind: "complete",
+    source,
+    syncedAt,
+    complete: limit === undefined,
+  };
+  await emit(footer);
+  return footer;
+}
+
+function listingFingerprint(listing) {
+  if (listing.updatedAt === undefined && listing.sizeBytes === undefined) {
+    return undefined;
+  }
+  return JSON.stringify([
+    NORMALIZER_CACHE_VERSION,
+    listing.path,
+    listing.updatedAt ?? null,
+    listing.sizeBytes ?? null,
+  ]);
+}
+
+function trajectorySearchText(trajectory) {
+  const values = [
+    trajectory.id,
+    trajectory.title,
+    trajectory.path,
+    ...trajectory.records.flatMap((record) => {
+      if (record.role === "meta") {
+        return [record.cwd, record.git_branch, record.model];
+      }
+      if (record.role === "tool") {
+        return [record.content, record.tool_call_id];
+      }
+      return [
+        record.content,
+        ...(record.tool_calls?.flatMap((call) => [
+          call.name,
+          call.args,
+        ]) ?? []),
+      ];
+    }),
+  ];
+  return values.filter(Boolean).join("\n").toLowerCase();
+}
+
+function loadTranscript(source, listing) {
+  if (FILE_SOURCES.has(source)) {
+    return readFileSync(listing.path, "utf8");
+  }
+  if (source === "hermes") {
+    return exportHermesSession(listing.path, listing.id);
+  }
+  if (source === "openhands") {
+    return JSON.stringify(assembleOpenHandsEvents(listing.path));
+  }
+  throw new Error(`No transcript loader registered for ${source}`);
+}
+
+/**
+ * Trajectory intentionally leaves Hermes row export to its caller. Keep this
+ * read-only and include the session envelope so cwd/model/title metadata can
+ * reach the normalized meta record and renderer.
+ */
+export function exportHermesSession(path, sessionId) {
+  const database = new DatabaseSync(path, { readOnly: true });
+  try {
+    const session =
+      database.prepare("SELECT * FROM sessions WHERE id = ?").get(sessionId) ??
+      undefined;
+    const messages = database
+      .prepare("SELECT * FROM messages WHERE session_id = ? ORDER BY id")
+      .all(sessionId);
+    return JSON.stringify({ session, messages });
+  } finally {
+    database.close();
+  }
+}
+
+/**
+ * OpenHands stores differ across releases: event JSON may be one object, an
+ * array/envelope, or line-delimited. Recursively collect the session directory,
+ * flatten every recognized shape, de-duplicate by event id, then restore
+ * chronological order for the adapter.
+ */
+export function assembleOpenHandsEvents(directory) {
+  const events = [];
+  for (const path of collectEventFiles(directory)) {
+    const raw = readFileSync(path, "utf8").trim();
+    if (!raw) continue;
+    try {
+      appendOpenHandsValue(events, JSON.parse(raw));
+      continue;
+    } catch {
+      // Fall through to JSONL; malformed lines are ignored individually.
+    }
+    for (const line of raw.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      try {
+        appendOpenHandsValue(events, JSON.parse(line));
+      } catch {
+        // Trajectory ignores unrecognized transport noise as well.
+      }
+    }
+  }
+
+  const seen = new Set();
+  return events
+    .filter((event) => {
+      if (!event || typeof event !== "object") return false;
+      const id = typeof event.id === "string" ? event.id : undefined;
+      if (!id || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    })
+    .sort(compareOpenHandsEvents);
+}
+
+function collectEventFiles(root) {
+  const paths = [];
+  let entries;
+  try {
+    entries = readdirSync(root, { withFileTypes: true });
+  } catch {
+    return paths;
+  }
+  for (const entry of entries) {
+    const path = join(root, entry.name);
+    if (entry.isDirectory()) {
+      paths.push(...collectEventFiles(path));
+    } else if (
+      entry.isFile() &&
+      [".json", ".jsonl"].includes(extname(entry.name).toLowerCase())
+    ) {
+      paths.push(path);
+    }
+  }
+  return paths;
+}
+
+function appendOpenHandsValue(events, value) {
+  if (Array.isArray(value)) {
+    events.push(...value);
+  } else if (value && typeof value === "object" && Array.isArray(value.items)) {
+    events.push(...value.items);
+  } else if (value && typeof value === "object") {
+    events.push(value);
+  }
+}
+
+function compareOpenHandsEvents(left, right) {
+  const leftTime = Date.parse(typeof left.timestamp === "string" ? left.timestamp : "");
+  const rightTime = Date.parse(
+    typeof right.timestamp === "string" ? right.timestamp : "",
+  );
+  const safeLeft = Number.isNaN(leftTime) ? 0 : leftTime;
+  const safeRight = Number.isNaN(rightTime) ? 0 : rightTime;
+  if (safeLeft !== safeRight) return safeLeft - safeRight;
+  return String(left.id).localeCompare(String(right.id));
+}
+
+function deriveTitle(records, fallback) {
+  const user = records.find(
+    (record) =>
+      record.role === "user" &&
+      typeof record.content === "string" &&
+      record.content.trim(),
+  );
+  if (!user || typeof user.content !== "string") return fallback;
+  const firstLine = user.content.trim().split(/\r?\n/, 1)[0];
+  return firstLine.length > 96 ? `${firstLine.slice(0, 95)}…` : firstLine;
+}
+
+function errorMessage(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function parseArguments(argv) {
+  const [source, ...args] = argv;
+  let output;
+  let known;
+  let limit;
+  for (let index = 0; index < args.length; index += 1) {
+    if (args[index] === "--output") {
+      output = args[++index];
+    } else if (args[index] === "--known") {
+      known = args[++index];
+    } else if (args[index] === "--limit") {
+      limit = Number(args[++index]);
+    }
+  }
+  if (!source || !SUPPORTED_SOURCES.includes(source)) {
+    throw new Error(`Expected one of: ${SUPPORTED_SOURCES.join(", ")}`);
+  }
+  if (!output) throw new Error("Missing --output path");
+  if (
+    limit !== undefined &&
+    (!Number.isInteger(limit) || limit < 1 || limit > 1000)
+  ) {
+    throw new Error("--limit must be an integer from 1 to 1000");
+  }
+  return {
+    source,
+    output: resolve(output),
+    known: known ? resolve(known) : undefined,
+    limit,
+  };
+}
+
+async function main() {
+  const { source, output, known: knownPath, limit } = parseArguments(
+    process.argv.slice(2),
+  );
+  let known = new Map();
+  if (knownPath) {
+    const value = JSON.parse(readFileSync(knownPath, "utf8"));
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      throw new Error("Known trajectory fingerprints must be an object");
+    }
+    known = new Map(Object.entries(value));
+  }
+  mkdirSync(dirname(output), { recursive: true });
+  const destination = createWriteStream(output, { encoding: "utf8" });
+  try {
+    await streamSource(source, limit, known, async (event) => {
+      if (!destination.write(`${JSON.stringify(event)}\n`)) {
+        await once(destination, "drain");
+      }
+    });
+    destination.end();
+    await once(destination, "finish");
+  } catch (error) {
+    destination.destroy();
+    throw error;
+  }
+}
+
+const isMain =
+  process.argv[1] &&
+  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+
+if (isMain) {
+  main().catch((error) => {
+    process.stderr.write(`${errorMessage(error)}\n`);
+    process.exitCode = 1;
+  });
+}

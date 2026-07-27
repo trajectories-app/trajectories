@@ -1,0 +1,192 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { JSDOM } from "jsdom";
+import type {
+  LibraryState,
+  SourceLibrary,
+  StoredTrajectory,
+  TrajectorySource,
+  TrajectorySummary,
+} from "../src/types";
+
+function summary(id: string, title: string): TrajectorySummary {
+  return {
+    id,
+    source: "claude-code",
+    path: `/tmp/${id}.jsonl`,
+    title,
+    updatedAt: "2026-07-27T00:00:00.000Z",
+    model: "claude-test",
+    cwd: "/workspace",
+  };
+}
+
+function detail(value: TrajectorySummary): StoredTrajectory {
+  return {
+    ...value,
+    diagnostics: [],
+    records: [
+      { role: "meta", source: value.source, cwd: value.cwd, model: value.model },
+      {
+        role: "user",
+        content: value.title ?? value.id,
+        timestamp: value.updatedAt ?? "2026-07-27T00:00:00.000Z",
+      },
+    ],
+  };
+}
+
+test("search uses backend results without replacing the saved selection", async () => {
+  const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
+    url: "http://127.0.0.1:1420/",
+    pretendToBeVisual: true,
+  });
+  Object.assign(globalThis, {
+    window: dom.window,
+    document: dom.window.document,
+    HTMLElement: dom.window.HTMLElement,
+    Element: dom.window.Element,
+    Node: dom.window.Node,
+    MutationObserver: dom.window.MutationObserver,
+    getComputedStyle: dom.window.getComputedStyle,
+    IS_REACT_ACT_ENVIRONMENT: true,
+    ResizeObserver: class {
+      callback: ResizeObserverCallback;
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+      }
+      observe(target: Element) {
+        this.callback(
+          [
+            {
+              target,
+              contentRect: target.getBoundingClientRect(),
+            } as ResizeObserverEntry,
+          ],
+          this as unknown as ResizeObserver,
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  });
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: dom.window.navigator,
+  });
+  Object.defineProperty(dom.window, "ResizeObserver", {
+    configurable: true,
+    value: globalThis.ResizeObserver,
+  });
+  let copyShouldFail = true;
+  Object.defineProperty(dom.window.navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async () => {
+        if (copyShouldFail) throw new Error("clipboard denied");
+      },
+    },
+  });
+  Object.defineProperty(dom.window.HTMLElement.prototype, "scrollTo", {
+    configurable: true,
+    value() {},
+  });
+  for (const property of ["clientHeight", "offsetHeight"]) {
+    Object.defineProperty(dom.window.HTMLElement.prototype, property, {
+      configurable: true,
+      get: () => 600,
+    });
+  }
+  for (const property of ["clientWidth", "offsetWidth"]) {
+    Object.defineProperty(dom.window.HTMLElement.prototype, property, {
+      configurable: true,
+      get: () => 800,
+    });
+  }
+  Object.defineProperty(dom.window.HTMLElement.prototype, "getBoundingClientRect", {
+    configurable: true,
+    value: () => ({
+      x: 0,
+      y: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      left: 0,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    }),
+  });
+
+  const first = summary("first", "First trajectory");
+  const second = summary("second", "Second trajectory");
+  const sourceLibrary: SourceLibrary = {
+    source: "claude-code",
+    trajectories: [first, second],
+    syncedAt: "2026-07-27T00:00:00.000Z",
+    complete: true,
+  };
+  const library: LibraryState = {
+    version: 2,
+    firstLaunch: false,
+    sources: { "claude-code": sourceLibrary },
+  };
+  const loaded: string[] = [];
+
+  const [{ default: App }, { backend }, testing] = await Promise.all([
+    import("../src/App"),
+    import("../src/lib/backend"),
+    import("@testing-library/react"),
+  ]);
+  backend.loadLibrary = async () => structuredClone(library);
+  backend.loadTrajectory = async (_source, id) => {
+    loaded.push(id);
+    return detail(id === first.id ? first : second);
+  };
+  backend.searchTrajectories = async () => [second.id];
+  backend.loadOriginalTrajectory = async () => null;
+  backend.syncSource = async (
+    source: TrajectorySource,
+  ): Promise<SourceLibrary> =>
+    source === "claude-code"
+      ? structuredClone(sourceLibrary)
+      : { source, trajectories: [], complete: true };
+
+  const view = testing.render(<App />);
+  try {
+    await testing.screen.findByRole("heading", { name: first.title });
+    assert.equal(loaded[0], first.id);
+    assert.equal(testing.screen.queryByRole("listbox"), null);
+    assert.ok(testing.screen.getByRole("list", { name: "Sessions" }));
+    assert.ok(
+      await testing.screen.findByRole("button", { name: /First trajectory/ }),
+    );
+    const copyButton = testing.screen.getByRole("button", {
+      name: "Copy normalized trajectory",
+    });
+    await testing.waitFor(() => assert.equal(copyButton.hasAttribute("disabled"), false));
+    testing.fireEvent.click(copyButton);
+    await testing.screen.findByRole("button", {
+      name: "Could not copy normalized trajectory",
+    });
+    copyShouldFail = false;
+    testing.fireEvent.click(copyButton);
+    await testing.screen.findByRole("button", {
+      name: "Copied normalized trajectory",
+    });
+
+    const search = testing.screen.getByRole("searchbox", {
+      name: "Search sessions",
+    });
+    testing.fireEvent.change(search, { target: { value: "second" } });
+    await testing.screen.findByRole("heading", { name: second.title });
+
+    testing.fireEvent.change(search, { target: { value: "" } });
+    await testing.screen.findByRole("heading", { name: first.title });
+    assert.ok(loaded.includes(second.id));
+    assert.equal(loaded.at(-1), first.id);
+  } finally {
+    view.unmount();
+    dom.window.close();
+  }
+});

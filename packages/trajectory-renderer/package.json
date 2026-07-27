@@ -1,0 +1,19 @@
+{
+  "name": "@trajectories/renderer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./styles.css": "./src/styles.css"
+  },
+  "peerDependencies": {
+    "lucide-react": ">=0.468.0",
+    "react": ">=19",
+    "react-markdown": ">=10",
+    "remark-gfm": ">=4"
+  },
+  "dependencies": {
+    "@tanstack/react-virtual": "^3.14.8"
+  }
+}

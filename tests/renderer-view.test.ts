@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { TrajectoryRenderer } from "../packages/trajectory-renderer/src/TrajectoryRenderer";
+import type { RenderableTrajectory } from "../packages/trajectory-renderer/src/types";
+
+const trajectory: RenderableTrajectory = {
+  id: "collapsed-session",
+  source: "codex",
+  title: "Verify collapsed activity",
+  records: [
+    {
+      role: "reasoning",
+      content: "reasoning body that should start unmounted",
+      timestamp: "2026-07-27T00:00:00.000Z",
+    },
+    {
+      role: "assistant",
+      content: null,
+      tool_calls: [
+        {
+          id: "call-1",
+          name: "custom_tool",
+          args: '{"privateInput":"input body that should start unmounted"}',
+        },
+      ],
+      timestamp: "2026-07-27T00:00:01.000Z",
+    },
+    {
+      role: "tool",
+      tool_call_id: "call-1",
+      content: "result body that should start unmounted",
+      timestamp: "2026-07-27T00:00:02.000Z",
+    },
+  ],
+  diagnostics: [
+    {
+      code: "test_diagnostic",
+      message: "diagnostic body that should start unmounted",
+    },
+  ],
+  syncError: "Could not normalize",
+};
+
+test("activity and raw disclosures start collapsed with deferred bodies", () => {
+  const markup = renderToStaticMarkup(
+    createElement(TrajectoryRenderer, {
+      trajectory,
+      originalTrajectory: "original body that should start unmounted",
+    }),
+  );
+
+  assert.match(markup, /<details class="trj-activity trj-reasoning">/);
+  assert.match(markup, /<details class="trj-activity trj-tool">/);
+  assert.match(markup, /<details class="trj-diagnostics">/);
+  assert.match(markup, /<details class="trj-raw">/);
+  assert.match(markup, /<details class="trj-raw trj-original">/);
+  assert.doesNotMatch(markup, /<details[^>]* open/);
+  assert.doesNotMatch(markup, /reasoning body that should start unmounted/);
+  assert.doesNotMatch(markup, /input body that should start unmounted/);
+  assert.doesNotMatch(markup, /result body that should start unmounted/);
+  assert.doesNotMatch(markup, /diagnostic body that should start unmounted/);
+  assert.doesNotMatch(markup, /original body that should start unmounted/);
+  assert.doesNotMatch(markup, /&quot;role&quot;/);
+});
+
+test("available original trajectories remain unloaded until expanded", () => {
+  let loads = 0;
+  const markup = renderToStaticMarkup(
+    createElement(TrajectoryRenderer, {
+      trajectory,
+      loadOriginalTrajectory: async () => {
+        loads += 1;
+        return "deferred original";
+      },
+    }),
+  );
+
+  assert.match(markup, /<details class="trj-raw trj-original">/);
+  assert.doesNotMatch(markup, /deferred original/);
+  assert.equal(loads, 0);
+});
+
+test("requested virtualization does not mount the full timeline before its scroll ref", () => {
+  const markup = renderToStaticMarkup(
+    createElement(TrajectoryRenderer, {
+      trajectory,
+      scrollElement: null,
+    }),
+  );
+
+  assert.match(markup, /class="trj-timeline is-virtualized"/);
+  assert.doesNotMatch(markup, /<details class="trj-activity/);
+  assert.doesNotMatch(markup, /reasoning body that should start unmounted/);
+  assert.doesNotMatch(markup, /result body that should start unmounted/);
+});
