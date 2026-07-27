@@ -60,7 +60,12 @@ const SOURCE_ICONS: Record<TrajectorySource, LucideIcon> = {
 type Theme = "dark" | "light";
 type CopyStatus = "idle" | "copied" | "error";
 const METADATA_COLLAPSED_KEY = "trajectories.metadataCollapsed";
+const THEME_KEY = "trajectories.theme";
 const RUNNING_IN_TAURI = "__TAURI_INTERNALS__" in window;
+// The first launch normalizes a small recent slice per source before the
+// full pass so the library is browsable within seconds instead of after a
+// complete index of every local store.
+const FIRST_LAUNCH_PREVIEW_LIMIT = 60;
 
 function initialMetadataCollapsed() {
   try {
@@ -68,6 +73,18 @@ function initialMetadataCollapsed() {
   } catch {
     return false;
   }
+}
+
+function initialTheme(): Theme {
+  try {
+    const stored = window.localStorage.getItem(THEME_KEY);
+    if (stored === "dark" || stored === "light") return stored;
+  } catch {
+    // Fall through to the system preference.
+  }
+  return window.matchMedia?.("(prefers-color-scheme: light)").matches
+    ? "light"
+    : "dark";
 }
 
 function formatSessionDate(value: string | undefined) {
@@ -140,7 +157,7 @@ export default function App() {
   const [syncing, setSyncing] = useState<Set<TrajectorySource>>(new Set());
   const [globalSync, setGlobalSync] = useState(false);
   const [query, setQuery] = useState("");
-  const [theme, setTheme] = useState<Theme>("dark");
+  const [theme, setTheme] = useState<Theme>(initialTheme);
   const [sourcesVisible, setSourcesVisible] = useState(true);
   const [sessionsVisible, setSessionsVisible] = useState(true);
   const [showUnusedAgents, setShowUnusedAgents] = useState(false);
@@ -296,7 +313,15 @@ export default function App() {
         );
         if (!bootstrapStarted.current) {
           bootstrapStarted.current = true;
-          void syncAll();
+          const hasCachedTrajectories = SOURCES.some(
+            (item) => (state.sources[item.id]?.trajectories.length ?? 0) > 0,
+          );
+          void (async () => {
+            if (state.firstLaunch && !hasCachedTrajectories) {
+              await syncAll(FIRST_LAUNCH_PREVIEW_LIMIT);
+            }
+            await syncAll();
+          })();
         }
       })
       .catch((error) => {
@@ -397,20 +422,30 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
-    setSelectedTrajectory(null);
     setTrajectoryError(null);
     if (!selectedSummary) {
+      setSelectedTrajectory(null);
       return () => {
         active = false;
       };
     }
+    // Background refreshes reload the record in place; only a change of the
+    // selected session clears the pane, so open disclosures and the scroll
+    // position survive an automatic sync of the visible source.
+    const summaryId = selectedSummary.id;
+    setSelectedTrajectory((current) =>
+      current && current.id === summaryId && current.source === source
+        ? current
+        : null,
+    );
     void backend
-      .loadTrajectory(source, selectedSummary.id)
+      .loadTrajectory(source, summaryId)
       .then((trajectory) => {
         if (!active) return;
         if (trajectory) {
           setSelectedTrajectory(trajectory);
         } else {
+          setSelectedTrajectory(null);
           setTrajectoryError("The selected trajectory is no longer in the cache.");
         }
       })
@@ -520,6 +555,14 @@ export default function App() {
       // The preference remains app-wide for this run when storage is unavailable.
     }
   }, [metadataCollapsed]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // The appearance remains app-wide for this run when storage is unavailable.
+    }
+  }, [theme]);
 
   useEffect(() => {
     trajectoryScrollElement?.scrollTo({ top: 0 });
