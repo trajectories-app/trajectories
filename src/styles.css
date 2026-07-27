@@ -71,6 +71,7 @@ button:disabled {
   --muted: #89938e;
   --subtle: #7d8882;
   --accent: #87d1b7;
+  --star: #e8b84a;
   --on-accent: #10231b;
   --background-accent: #9abfb2;
   --focus: rgba(134, 215, 189, 0.78);
@@ -120,6 +121,7 @@ button:disabled {
   --muted: #5e6b64;
   --subtle: #616d67;
   --accent: #24765a;
+  --star: #b77908;
   --on-accent: #f5fbf8;
   --background-accent: #396254;
   --focus: rgba(30, 129, 94, 0.65);
@@ -879,12 +881,23 @@ button:disabled {
   color: var(--text);
 }
 
+.row-star svg {
+  fill: none;
+}
+
 .row-star.is-starred {
-  color: var(--accent);
+  color: var(--star);
+}
+
+.row-star.is-starred svg {
+  fill: currentColor;
+}
+
+.session-virtual-item:has(.session-row.selected) .row-star:not(.is-starred) {
+  color: color-mix(in srgb, var(--selection-strong-fg) 82%, transparent);
 }
 
 .session-virtual-item:has(.session-row.selected) .row-star {
-  color: color-mix(in srgb, var(--selection-strong-fg) 82%, transparent);
   background: var(--selection-strong);
   box-shadow: 0 0 0 1px
     color-mix(in srgb, var(--selection-strong-fg) 25%, transparent);

@@ -409,16 +409,57 @@ test("search uses backend results without replacing the saved selection", async 
     assert.equal(dom.window.document.activeElement, firstTrajectoryButton);
     assert.ok(listScrolls.length > 0);
 
+    listScrolls.length = 0;
     testing.fireEvent.click(
       testing.screen.getByRole("button", { name: "Star Empty session" }),
     );
     await testing.screen.findByRole("button", {
       name: "Unstar Empty session",
     });
+    assert.equal(listScrolls.length, 0);
     assert.match(
       dom.window.document.querySelector(".session-row")?.textContent ?? "",
       /^Empty session/,
     );
+
+    const starredEmptyButton = testing.screen.getByRole("button", {
+      name: "Unstar Empty session",
+    });
+    const starredEmptyItem = starredEmptyButton.closest<HTMLElement>(
+      ".session-virtual-item",
+    );
+    assert.ok(starredEmptyItem);
+    Object.defineProperty(starredEmptyItem, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({
+        x: 0,
+        y: 700,
+        top: 700,
+        right: 800,
+        bottom: 755,
+        left: 0,
+        width: 800,
+        height: 55,
+        toJSON: () => ({}),
+      }),
+    });
+    testing.fireEvent.click(starredEmptyButton);
+    await testing.screen.findByRole("button", { name: "Star Empty session" });
+    assert.equal(listScrolls.at(-1)?.behavior, "smooth");
+
+    Object.defineProperty(starredEmptyItem, "getBoundingClientRect", {
+      configurable: true,
+      value: dom.window.HTMLElement.prototype.getBoundingClientRect,
+    });
+    listScrolls.length = 0;
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: "Star Empty session" }),
+    );
+    await testing.screen.findByRole("button", {
+      name: "Unstar Empty session",
+    });
+    assert.equal(listScrolls.length, 0);
+
     const primarySourceTabs =
       dom.window.document.querySelector(".source-tabs");
     assert.match(

@@ -406,6 +406,7 @@ export default function App() {
   const copyResetTimer = useRef<number | undefined>(undefined);
   const copySequence = useRef(0);
   const skipNextSessionAutoScroll = useRef(false);
+  const pendingStarToggle = useRef<string | undefined>(undefined);
   const sessionSearchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -1009,6 +1010,31 @@ export default function App() {
   }, [viewKey]);
 
   useEffect(() => {
+    const toggledKey = pendingStarToggle.current;
+    if (toggledKey !== undefined) {
+      pendingStarToggle.current = undefined;
+      const toggledIndex = filtered.findIndex(
+        (trajectory) => trajectoryRefKey(trajectory) === toggledKey,
+      );
+      if (toggledIndex < 0) return;
+
+      const scrollElement = sessionListRef.current;
+      const toggledItem =
+        scrollElement?.querySelector<HTMLElement>(
+          `.session-virtual-item[data-index="${toggledIndex}"]`,
+        ) ?? null;
+      if (scrollElement && toggledItem) {
+        const viewport = scrollElement.getBoundingClientRect();
+        const item = toggledItem.getBoundingClientRect();
+        if (item.top >= viewport.top && item.bottom <= viewport.bottom) return;
+      }
+
+      sessionVirtualizer.scrollToIndex(toggledIndex, {
+        align: "auto",
+        behavior: "smooth",
+      });
+      return;
+    }
     if (skipNextSessionAutoScroll.current) {
       skipNextSessionAutoScroll.current = false;
       return;
@@ -1103,6 +1129,7 @@ export default function App() {
 
   const toggleStarred = (trajectory: TrajectorySummary) => {
     const key = trajectoryRefKey(trajectory);
+    pendingStarToggle.current = key;
     setStarred((current) => {
       const next = current.some((item) => trajectoryRefKey(item) === key)
         ? current.filter((item) => trajectoryRefKey(item) !== key)
@@ -1893,10 +1920,7 @@ export default function App() {
                             toggleStarred(trajectory);
                           }}
                         >
-                          <Star
-                            size={12}
-                            fill={trajectoryStarred ? "currentColor" : "none"}
-                          />
+                          <Star size={12} />
                         </button>
                       </div>
                     );
