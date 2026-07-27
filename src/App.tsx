@@ -1612,7 +1612,13 @@ export default function App() {
           },
         })}
         onOpenSession={(session) => {
-          setSource(session.source);
+          // An active search filter could hide the chosen session, which
+          // would silently select the first visible row instead.
+          if (session.source === source) {
+            setQuery("");
+          } else {
+            setSource(session.source);
+          }
           setSessionsVisible(true);
           setSelectedIds((current) => ({
             ...current,

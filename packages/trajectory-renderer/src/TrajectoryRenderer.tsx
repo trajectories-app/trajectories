@@ -606,7 +606,14 @@ export function TrajectoryRenderer({
       ),
     [timeline],
   );
-  const showTurnBar = timelineVirtualized && turns.length >= 2;
+  // The bar is a spine for long sessions; a session that fits on screen
+  // doesn't need navigation chrome floating over it.
+  const viewportHeight = scrollElement?.clientHeight ?? 0;
+  const showTurnBar =
+    timelineVirtualized &&
+    turns.length >= 2 &&
+    viewportHeight > 0 &&
+    timelineVirtualizer.getTotalSize() > viewportHeight + 40;
   const scrollOffset = timelineVirtualizer.scrollOffset ?? 0;
   const virtualItems = timelineVirtualized
     ? timelineVirtualizer.getVirtualItems()
@@ -901,7 +908,11 @@ export function TrajectoryRenderer({
               );
             })}
         {timeline.length === 0 ? (
-          <div className="trj-empty">This trajectory has no renderable records.</div>
+          <div className="trj-empty">
+            {chrome === "minimal"
+              ? "Nothing was said in this session. The original file is untouched on disk."
+              : "This trajectory has no renderable records."}
+          </div>
         ) : null}
       </section>
       {chrome === "full" ? (

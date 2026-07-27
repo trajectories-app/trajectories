@@ -128,13 +128,15 @@ export function Inspector({
         }`
       : undefined;
 
-  const normalizedJson = useMemo(
-    () =>
-      tab === "raw" && trajectory
-        ? JSON.stringify(trajectory.records, null, 2)
-        : undefined,
-    [tab, trajectory],
-  );
+  // Multi-megabyte sessions would jank the panel; display is truncated,
+  // while Copy JSON always carries the complete record.
+  const normalizedJson = useMemo(() => {
+    if (tab !== "raw" || !trajectory) return undefined;
+    const json = JSON.stringify(trajectory.records, null, 2);
+    return json.length > 400_000
+      ? `${json.slice(0, 400_000)}\n… truncated for display — Copy JSON includes the full record.`
+      : json;
+  }, [tab, trajectory]);
 
   const copyJson = async () => {
     if (!trajectory) return;
@@ -250,14 +252,18 @@ export function Inspector({
             value={
               summary.syncError
                 ? "Incomplete — part of the file couldn't be read"
-                : "Complete"
+                : trajectory
+                  ? "Complete"
+                  : "Loading…"
             }
             detail={
-              diagnostics.length
-                ? `${diagnostics.length} import note${
-                    diagnostics.length === 1 ? "" : "s"
-                  }`
-                : "No import notes"
+              !trajectory
+                ? undefined
+                : diagnostics.length
+                  ? `${diagnostics.length} import note${
+                      diagnostics.length === 1 ? "" : "s"
+                    }`
+                  : "No import notes"
             }
             title={summary.syncError}
           />
@@ -312,7 +318,11 @@ export function Inspector({
             <>
               <div className="inspector-key">Original file</div>
               {original !== null ? (
-                <pre>{original}</pre>
+                <pre>
+                  {original.length > 400_000
+                    ? `${original.slice(0, 400_000)}\n… truncated for display.`
+                    : original}
+                </pre>
               ) : (
                 <button
                   type="button"

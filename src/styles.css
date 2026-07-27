@@ -91,6 +91,7 @@ button:disabled {
   --pane-transition-duration: 180ms;
   --spin-duration: 0.9s;
   --reduced-motion-spin-duration: 1.8s;
+  position: relative;
   display: grid;
   grid-template-rows: var(--titlebar-height) minmax(0, 1fr);
   height: 100%;
@@ -716,7 +717,7 @@ button:disabled {
   background: var(--selection-strong);
 }
 
-.session-row.has-sync-error {
+.session-row.has-sync-error:not(.selected) {
   color: var(--subtle);
 }
 
@@ -814,7 +815,8 @@ button:disabled {
   opacity: 1;
 }
 
-.session-virtual-item:hover .session-row-meta time {
+/* Only rows that actually have a hover action trade their timestamp for it. */
+.session-virtual-item:has(.row-copy):hover .session-row-meta time {
   opacity: 0;
 }
 
@@ -833,15 +835,19 @@ button:disabled {
     color-mix(in srgb, var(--selection-strong-fg) 25%, transparent);
 }
 
+/* Sticky so the affordance is visible without scrolling 2,000 rows. */
 .session-list-footer {
+  position: sticky;
+  bottom: -6px;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  margin: 8px 6px 4px;
-  padding-top: 10px;
+  margin: 8px -6px -6px;
+  padding: 9px 12px;
   border-top: 1px solid var(--line);
   color: var(--subtle);
+  background: var(--sessions);
   font-size: var(--caption-font-size);
 }
 
@@ -939,10 +945,10 @@ button:disabled {
   z-index: 2;
   display: flex;
   min-width: 0;
-  height: 66px;
+  min-height: 66px;
   align-items: center;
   gap: 12px;
-  padding: 0 17px;
+  padding: 9px 17px;
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--content) 92%, transparent);
   backdrop-filter: blur(18px);
@@ -1631,9 +1637,21 @@ button:disabled {
     --session-pane-width: 290px;
     --content-pane-min-width: 340px;
   }
+}
 
+/* When the window can't afford a split, the inspector floats over the
+   transcript instead of crushing it. */
+@media (max-width: 1160px) {
   .inspector {
-    width: 232px;
+    position: absolute;
+    z-index: 6;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    border-left: 1px solid var(--line-strong);
+    box-shadow: -14px 0 34px rgba(0, 0, 0, 0.28);
+    backdrop-filter: blur(22px) saturate(120%);
+    -webkit-backdrop-filter: blur(22px) saturate(120%);
   }
 }
 
