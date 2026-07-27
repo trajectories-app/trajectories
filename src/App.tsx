@@ -620,12 +620,7 @@ export default function App() {
     () =>
       SOURCES.filter((item) => {
         if (showUnusedAgents) return true;
-        const current = library?.sources[item.id];
-        return (
-          current === undefined ||
-          current.trajectories.length > 0 ||
-          current.error !== undefined
-        );
+        return (library?.sources[item.id]?.trajectories.length ?? 0) > 0;
       }),
     [library, showUnusedAgents],
   );

@@ -296,7 +296,17 @@ test("search uses backend results without replacing the saved selection", async 
     const showUnusedAgents = testing.screen.getByRole("checkbox", {
       name: "Show unused agents",
     });
+    assert.equal(
+      testing.screen.queryByRole("button", { name: /^Deep Agents/ }),
+      null,
+    );
+    assert.equal(
+      testing.screen.queryByRole("button", { name: /^Hermes/ }),
+      null,
+    );
     testing.fireEvent.click(showUnusedAgents);
+    assert.ok(testing.screen.getByRole("button", { name: /^Deep Agents/ }));
+    assert.ok(testing.screen.getByRole("button", { name: /^Hermes/ }));
     testing.fireEvent.click(
       testing.screen.getByRole("button", { name: /^Deep Agents/ }),
     );
@@ -308,6 +318,14 @@ test("search uses backend results without replacing the saved selection", async 
     );
     await testing.screen.findByRole("heading", { name: first.title });
     testing.fireEvent.click(showUnusedAgents);
+    assert.equal(
+      testing.screen.queryByRole("button", { name: /^Deep Agents/ }),
+      null,
+    );
+    assert.equal(
+      testing.screen.queryByRole("button", { name: /^Hermes/ }),
+      null,
+    );
     assert.equal(testing.screen.queryByRole("listbox"), null);
     assert.ok(testing.screen.getByRole("list", { name: "Sessions" }));
     assert.ok(
