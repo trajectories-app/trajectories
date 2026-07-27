@@ -628,13 +628,11 @@ export function TrajectoryRenderer({
     virtualItems.find((item) => item.end > scrollOffset + 56)?.index ??
     virtualItems[0]?.index ??
     0;
-  const currentTurnPosition = showTurnBar
-    ? turns.reduce(
-        (position, turnIndex, index) =>
-          turnIndex <= firstVisibleIndex ? index : position,
-        0,
-      )
-    : 0;
+  const currentTurnPosition = turns.reduce(
+    (position, turnIndex, index) =>
+      turnIndex <= firstVisibleIndex ? index : position,
+    0,
+  );
 
   const scrollToTurn = useCallback(
     (position: number) => {
@@ -656,21 +654,47 @@ export function TrajectoryRenderer({
   );
 
   useEffect(() => {
-    if (!showTurnBar) return;
+    if (!timelineVirtualized || turns.length < 2) return;
     const step = (event: KeyboardEvent) => {
-      if (!event.altKey || event.metaKey || event.ctrlKey) return;
-      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-      const target = event.target as HTMLElement | null;
+      const horizontal =
+        !event.altKey &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.shiftKey &&
+        (event.key === "ArrowLeft" || event.key === "ArrowRight");
+      const vertical =
+        event.altKey &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        (event.key === "ArrowUp" || event.key === "ArrowDown");
+      if ((!horizontal && !vertical) || event.defaultPrevented) return;
+      const target = event.target;
       if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.isContentEditable)
+        target instanceof Element &&
+        target.closest(
+          [
+            "a[href]",
+            "button",
+            "input",
+            "select",
+            "summary",
+            "textarea",
+            "[contenteditable='true']",
+            "[role='combobox']",
+            "[role='menuitem']",
+            "[role='option']",
+            "[role='separator']",
+            "[role='slider']",
+            "[role='tab']",
+            "[role='textbox']",
+          ].join(","),
+        )
       ) {
         return;
       }
       event.preventDefault();
-      const direction = event.key === "ArrowUp" ? -1 : 1;
+      const direction =
+        event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 1;
       const next = Math.min(
         turns.length - 1,
         Math.max(0, currentTurnPosition + direction),
@@ -679,7 +703,12 @@ export function TrajectoryRenderer({
     };
     window.addEventListener("keydown", step);
     return () => window.removeEventListener("keydown", step);
-  }, [currentTurnPosition, scrollToTurn, showTurnBar, turns.length]);
+  }, [
+    currentTurnPosition,
+    scrollToTurn,
+    timelineVirtualized,
+    turns.length,
+  ]);
 
   useEffect(() => {
     const timelineElement = timelineRef.current;
@@ -814,8 +843,8 @@ export function TrajectoryRenderer({
           <button
             type="button"
             className="trj-turnbar-step"
-            aria-label="Previous prompt (⌥↑)"
-            title="Previous prompt (⌥↑)"
+            aria-label="Previous prompt (← or ⌥↑)"
+            title="Previous prompt (← or ⌥↑)"
             disabled={currentTurnPosition <= 0}
             onClick={() => scrollToTurn(currentTurnPosition - 1)}
           >
@@ -852,8 +881,8 @@ export function TrajectoryRenderer({
           <button
             type="button"
             className="trj-turnbar-step"
-            aria-label="Next prompt (⌥↓)"
-            title="Next prompt (⌥↓)"
+            aria-label="Next prompt (→ or ⌥↓)"
+            title="Next prompt (→ or ⌥↓)"
             disabled={currentTurnPosition >= turns.length - 1}
             onClick={() => scrollToTurn(currentTurnPosition + 1)}
           >

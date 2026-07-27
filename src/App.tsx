@@ -966,6 +966,40 @@ export default function App() {
     setSelectedIds((current) => ({ ...current, [source]: trajectory.id }));
   };
 
+  const focusSessionRow = (index: number) => {
+    const row = sessionListRef.current?.querySelector<HTMLButtonElement>(
+      `.session-row[data-session-index="${index}"]`,
+    );
+    if (!row) return false;
+    row.focus({ preventScroll: true });
+    return true;
+  };
+
+  const handleSessionRowKeyDown = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) => {
+    if (
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      (event.key !== "ArrowUp" && event.key !== "ArrowDown")
+    ) {
+      return;
+    }
+    event.preventDefault();
+    const direction = event.key === "ArrowUp" ? -1 : 1;
+    const nextIndex = clamp(index + direction, 0, filtered.length - 1);
+    const nextTrajectory = filtered[nextIndex];
+    if (!nextTrajectory || nextIndex === index) return;
+    sessionVirtualizer.scrollToIndex(nextIndex, { align: "auto" });
+    selectTrajectory(nextTrajectory);
+    if (!focusSessionRow(nextIndex)) {
+      window.requestAnimationFrame(() => focusSessionRow(nextIndex));
+    }
+  };
+
   const copyTrajectory = async () => {
     if (!selectedTrajectory) return;
     const sequence = ++copySequence.current;
@@ -1224,9 +1258,9 @@ export default function App() {
             onClick={() => setSourcesVisible((value) => !value)}
           >
             {sourcesVisible ? (
-              <PanelLeftClose size={16} />
+              <PanelRightClose size={16} />
             ) : (
-              <PanelLeftOpen size={16} />
+              <PanelRightOpen size={16} />
             )}
           </button>
           <button
@@ -1236,9 +1270,9 @@ export default function App() {
             onClick={() => setSessionsVisible((value) => !value)}
           >
             {sessionsVisible ? (
-              <PanelRightClose size={16} />
+              <PanelLeftClose size={16} />
             ) : (
-              <PanelRightOpen size={16} />
+              <PanelLeftOpen size={16} />
             )}
           </button>
         </div>
@@ -1333,7 +1367,7 @@ export default function App() {
                         selectSource(item.id);
                       }}
                     >
-                      <span className="source-mark">
+                      <span className="source-mark" data-source={item.id}>
                         <SourceIcon source={item.id} />
                       </span>
                       <span className="source-name">{item.label}</span>
@@ -1348,7 +1382,11 @@ export default function App() {
                       ) : current ? (
                         <span className="source-count">
                           {current.trajectories.length.toLocaleString()}
-                          {current.complete ? "" : "+"}
+                          {current.complete ||
+                          (item.id === "deepagents" &&
+                            current.trajectories.length === 0)
+                            ? ""
+                            : "+"}
                         </span>
                       ) : null}
                     </button>
@@ -1451,9 +1489,9 @@ export default function App() {
                       sourceLibrary.syncedAt,
                     ).toLocaleString()}`}
                   >
-                    {sourceLibrary.complete
-                      ? `Updated ${formatSessionDate(sourceLibrary.syncedAt)}`
-                      : "Still importing…"}
+                    {syncing.has(source)
+                      ? "Still importing…"
+                      : `Updated ${formatSessionDate(sourceLibrary.syncedAt)}`}
                   </time>
                 ) : null}
                 <button
@@ -1613,8 +1651,12 @@ export default function App() {
                           className={`session-row ${
                             trajectory.syncError ? "has-sync-error" : ""
                           } ${active ? "selected" : ""}`}
+                          data-session-index={virtualRow.index}
                           aria-current={active ? "true" : undefined}
                           onClick={() => selectTrajectory(trajectory)}
+                          onKeyDown={(event) =>
+                            handleSessionRowKeyDown(event, virtualRow.index)
+                          }
                         >
                           <span className="session-row-title">
                             {trajectoryTitle(trajectory)}
@@ -1827,7 +1869,9 @@ export default function App() {
                       chrome="minimal"
                       onOpenUrl={RUNNING_IN_TAURI ? openUrl : undefined}
                       scrollElement={
-                        trajectoryFindOpen ? undefined : trajectoryScrollElement
+                        showingWelcome || trajectoryFindOpen
+                          ? undefined
+                          : trajectoryScrollElement
                       }
                     />
                   ) : (

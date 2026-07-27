@@ -52,7 +52,10 @@
   line-height: 1.55;
 }
 
-.trj-renderer > :not(.trj-turnbar) {
+.trj-renderer > :not(.trj-turnbar):not(.trj-timeline),
+.trj-timeline:not(.is-virtualized)
+  > :not(.trj-message.role-user),
+.trj-virtual-item > :not(.trj-message.role-user) {
   width: min(var(--trj-content-max-width), 100%);
   margin-right: auto;
   margin-left: auto;

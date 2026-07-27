@@ -83,7 +83,7 @@ button:disabled {
   --content-pane-min-width: 380px;
   --control-radius: 7px;
   --card-radius: 8px;
-  --agent-mark-size: 25px;
+  --agent-mark-size: 26px;
   --action-padding: 5px 8px;
   --caption-font-size: 10.5px;
   --meta-line-font-size: 11px;
@@ -379,7 +379,7 @@ button:disabled {
   margin: 0;
   font-size: 19px;
   line-height: 1.1;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.0175em;
 }
 
 .sidebar-heading-row .header-action {
@@ -444,6 +444,18 @@ button:disabled {
   width: var(--agent-mark-size);
   height: var(--agent-mark-size);
   border-radius: var(--control-radius);
+}
+
+.source-mark:is(
+    [data-source="codex"],
+    [data-source="deepagents"],
+    [data-source="letta-code"],
+    [data-source="openclaw"],
+    [data-source="openhands"],
+    [data-source="pi"]
+  )
+  > svg {
+  transform: translateX(-0.5px);
 }
 
 .source-name {
@@ -832,8 +844,8 @@ button:disabled {
 /* Row verbs surface on hover, where the timestamp sits. */
 .row-copy {
   position: absolute;
+  top: 50%;
   right: 9px;
-  bottom: 7px;
   display: grid;
   width: 22px;
   height: 22px;
@@ -845,6 +857,7 @@ button:disabled {
   background: var(--sessions);
   box-shadow: 0 0 0 1px var(--line-strong);
   opacity: 0;
+  transform: translateY(-50%);
   cursor: pointer;
 }
 

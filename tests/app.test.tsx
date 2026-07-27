@@ -32,6 +32,26 @@ function detail(value: TrajectorySummary): StoredTrajectory {
         content: value.title ?? value.id,
         timestamp: value.updatedAt ?? "2026-07-27T00:00:00.000Z",
       },
+      {
+        role: "assistant",
+        content: "First answer.",
+        timestamp: "2026-07-27T00:00:01.000Z",
+      },
+      {
+        role: "user",
+        content: "Second user message.",
+        timestamp: "2026-07-27T00:00:02.000Z",
+      },
+      {
+        role: "assistant",
+        content: "Second answer.",
+        timestamp: "2026-07-27T00:00:03.000Z",
+      },
+      {
+        role: "user",
+        content: "Third user message.",
+        timestamp: "2026-07-27T00:00:04.000Z",
+      },
     ],
   };
 }
@@ -88,6 +108,7 @@ test("search uses backend results without replacing the saved selection", async 
     },
   });
   const listScrolls: ScrollToOptions[] = [];
+  const trajectoryScrolls: ScrollToOptions[] = [];
   Object.defineProperty(dom.window.HTMLElement.prototype, "scrollTo", {
     configurable: true,
     value(options?: ScrollToOptions | number) {
@@ -97,6 +118,12 @@ test("search uses backend results without replacing the saved selection", async 
         typeof options === "object"
       ) {
         listScrolls.push(options);
+      } else if (
+        this instanceof dom.window.HTMLElement &&
+        this.classList.contains("trajectory-scroll") &&
+        typeof options === "object"
+      ) {
+        trajectoryScrolls.push(options);
       }
     },
   });
@@ -149,10 +176,20 @@ test("search uses backend results without replacing the saved selection", async 
     syncedAt: "2026-07-27T00:00:00.000Z",
     complete: true,
   };
+  const deepAgentsLibrary: SourceLibrary = {
+    source: "deepagents",
+    trajectories: [],
+    syncedAt: "2026-07-27T00:00:00.000Z",
+    complete: false,
+  };
   const library: LibraryState = {
     version: 2,
     firstLaunch: false,
-    sources: { "claude-code": sourceLibrary, codex: codexLibrary },
+    sources: {
+      "claude-code": sourceLibrary,
+      codex: codexLibrary,
+      deepagents: deepAgentsLibrary,
+    },
   };
   const loaded: string[] = [];
 
@@ -176,6 +213,8 @@ test("search uses backend results without replacing the saved selection", async 
       ? structuredClone(sourceLibrary)
       : source === "codex"
         ? structuredClone(codexLibrary)
+        : source === "deepagents"
+          ? structuredClone(deepAgentsLibrary)
         : { source, trajectories: [], complete: true };
 
   const view = testing.render(<App />);
@@ -219,6 +258,7 @@ test("search uses backend results without replacing the saved selection", async 
     assert.equal(agentsResize.getAttribute("aria-valuenow"), "222");
     assert.equal(sessionsResize.getAttribute("aria-valuemin"), "240");
     assert.equal(sessionsResize.getAttribute("aria-valuenow"), "324");
+    trajectoryScrolls.length = 0;
     testing.fireEvent.keyDown(agentsResize, { key: "ArrowRight" });
     assert.equal(agentsResize.getAttribute("aria-valuenow"), "234");
     assert.equal(
@@ -237,6 +277,36 @@ test("search uses backend results without replacing the saved selection", async 
     );
     testing.fireEvent.doubleClick(agentsResize);
     assert.equal(agentsResize.getAttribute("aria-valuenow"), "222");
+    assert.equal(trajectoryScrolls.length, 0);
+    await testing.screen.findByText("1 of 3");
+    assert.equal(
+      testing.fireEvent.keyDown(dom.window.document.body, { key: "ArrowLeft" }),
+      false,
+    );
+    await testing.waitFor(() => assert.ok(trajectoryScrolls.length > 0));
+    trajectoryScrolls.length = 0;
+    assert.equal(
+      testing.fireEvent.keyDown(dom.window.document.body, {
+        key: "ArrowRight",
+      }),
+      false,
+    );
+    await testing.waitFor(() => assert.ok(trajectoryScrolls.length > 0));
+    const showUnusedAgents = testing.screen.getByRole("checkbox", {
+      name: "Show unused agents",
+    });
+    testing.fireEvent.click(showUnusedAgents);
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: /^Deep Agents/ }),
+    );
+    await testing.screen.findByRole("heading", { name: "Deep Agents" });
+    assert.equal(testing.screen.queryByText("Still importing…"), null);
+    assert.ok(testing.screen.getByText(/^Updated /));
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: /^Claude Code/ }),
+    );
+    await testing.screen.findByRole("heading", { name: first.title });
+    testing.fireEvent.click(showUnusedAgents);
     assert.equal(testing.screen.queryByRole("listbox"), null);
     assert.ok(testing.screen.getByRole("list", { name: "Sessions" }));
     assert.ok(
@@ -300,14 +370,25 @@ test("search uses backend results without replacing the saved selection", async 
       name: /^Empty session/,
     });
     assert.doesNotMatch(emptyTrajectoryButton.textContent ?? "", /second/);
-    testing.fireEvent.click(emptyTrajectoryButton);
+    const firstTrajectoryButton = testing.screen.getByRole("button", {
+      name: /^First trajectory/,
+    });
+    firstTrajectoryButton.focus();
+    assert.equal(
+      testing.fireEvent.keyDown(firstTrajectoryButton, { key: "ArrowDown" }),
+      false,
+    );
     await testing.screen.findByRole("heading", { name: "Empty session" });
-    assert.deepEqual(listScrolls, []);
-    testing.fireEvent.click(
-      testing.screen.getByRole("button", { name: /^First trajectory/ }),
+    assert.equal(dom.window.document.activeElement, emptyTrajectoryButton);
+    assert.ok(listScrolls.length > 0);
+    listScrolls.length = 0;
+    assert.equal(
+      testing.fireEvent.keyDown(emptyTrajectoryButton, { key: "ArrowUp" }),
+      false,
     );
     await testing.screen.findByRole("heading", { name: first.title });
-    assert.deepEqual(listScrolls, []);
+    assert.equal(dom.window.document.activeElement, firstTrajectoryButton);
+    assert.ok(listScrolls.length > 0);
 
     testing.fireEvent.keyDown(dom.window.document.body, {
       key: "f",
