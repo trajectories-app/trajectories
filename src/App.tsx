@@ -35,6 +35,7 @@ import {
   type CSSProperties,
 } from "react";
 import { TrajectoryRenderer } from "@trajectories/renderer";
+import { TrajectoryFind } from "./TrajectoryFind";
 import { backend } from "./lib/backend";
 import { SOURCES, sourceDefinition } from "./lib/sources";
 import type {
@@ -148,6 +149,7 @@ export default function App() {
   );
   const [trajectoryScrollElement, setTrajectoryScrollElement] =
     useState<HTMLDivElement | null>(null);
+  const [trajectoryFindOpen, setTrajectoryFindOpen] = useState(false);
   const [originalTrajectoryAvailable, setOriginalTrajectoryAvailable] =
     useState(false);
   const [copyStatus, setCopyStatus] = useState<CopyStatus>("idle");
@@ -522,6 +524,10 @@ export default function App() {
   useEffect(() => {
     trajectoryScrollElement?.scrollTo({ top: 0 });
   }, [source, selectedTrajectory?.id, trajectoryScrollElement]);
+
+  useEffect(() => {
+    setTrajectoryFindOpen(false);
+  }, [source, selectedSummary?.id]);
 
   useEffect(() => {
     copySequence.current += 1;
@@ -1014,6 +1020,16 @@ export default function App() {
                       : ""}
                 </span>
               </header>
+              <TrajectoryFind
+                active={selectedTrajectory !== null}
+                root={trajectoryScrollElement}
+                resetKey={
+                  selectedSummary
+                    ? `${source}:${selectedSummary.id}`
+                    : undefined
+                }
+                onOpenChange={setTrajectoryFindOpen}
+              />
               <div
                 ref={setTrajectoryScrollElement}
                 className="trajectory-scroll"
@@ -1041,7 +1057,9 @@ export default function App() {
                     onOpenUrl={RUNNING_IN_TAURI ? openUrl : undefined}
                     metadataCollapsed={metadataCollapsed}
                     onMetadataCollapsedChange={setMetadataCollapsed}
-                    scrollElement={trajectoryScrollElement}
+                    scrollElement={
+                      trajectoryFindOpen ? undefined : trajectoryScrollElement
+                    }
                   />
                 ) : (
                   <div className="content-empty">

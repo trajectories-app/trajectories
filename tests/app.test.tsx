@@ -227,6 +227,28 @@ test("search uses backend results without replacing the saved selection", async 
     await testing.screen.findByRole("heading", { name: first.title });
     assert.deepEqual(listScrolls, []);
 
+    testing.fireEvent.keyDown(dom.window.document.body, {
+      key: "f",
+      metaKey: true,
+    });
+    const trajectoryFind = await testing.screen.findByRole("searchbox", {
+      name: "Find in trajectory",
+    });
+    assert.equal(dom.window.document.activeElement, trajectoryFind);
+    testing.fireEvent.change(trajectoryFind, {
+      target: { value: "First trajectory" },
+    });
+    await testing.screen.findByText("1/1");
+    testing.fireEvent.keyDown(trajectoryFind, { key: "Escape" });
+    await testing.waitFor(() =>
+      assert.equal(
+        testing.screen.queryByRole("searchbox", {
+          name: "Find in trajectory",
+        }),
+        null,
+      ),
+    );
+
     const copyButton = testing.screen.getByRole("button", {
       name: "Copy normalized trajectory",
     });

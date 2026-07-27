@@ -797,6 +797,91 @@ button:disabled {
   white-space: nowrap;
 }
 
+.trajectory-find {
+  position: absolute;
+  z-index: 5;
+  top: 76px;
+  right: 16px;
+  display: flex;
+  max-width: calc(100% - 32px);
+  align-items: center;
+  gap: 5px;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: calc(var(--control-radius) + 2px);
+  background: color-mix(in srgb, var(--content) 94%, var(--text) 6%);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+}
+
+.trajectory-find input {
+  width: 210px;
+  min-width: 80px;
+  padding: 5px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--control-radius);
+  outline: none;
+  color: var(--text);
+  background: var(--content);
+  font-size: var(--caption-font-size);
+}
+
+.trajectory-find input:focus {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line-strong));
+}
+
+.trajectory-find-count {
+  min-width: 54px;
+  color: var(--muted);
+  font-size: var(--meta-line-font-size);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.trajectory-find button {
+  display: inline-grid;
+  width: 25px;
+  height: 25px;
+  flex: 0 0 auto;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: var(--control-radius);
+  color: var(--soft);
+  background: transparent;
+  cursor: pointer;
+}
+
+.trajectory-find button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.trajectory-find button:disabled {
+  color: var(--subtle);
+  cursor: default;
+}
+
+::highlight(trajectory-search-match) {
+  color: #f4f4ef;
+  background-color: #665a2b;
+}
+
+::highlight(trajectory-search-active-match) {
+  color: #111315;
+  background-color: #c49b35;
+}
+
+.theme-light ::highlight(trajectory-search-match) {
+  color: #28230f;
+  background-color: #eedb86;
+}
+
+.theme-light ::highlight(trajectory-search-active-match) {
+  color: #171608;
+  background-color: #d8b83f;
+}
+
 .header-action {
   flex: 0 0 auto;
   padding: var(--action-padding);
