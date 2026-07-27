@@ -26,6 +26,7 @@ import {
   trajectoryMeta,
   trajectoryStats,
 } from "./model";
+import { MessageContent } from "./MessageContent";
 import { TrajectoryMarkdown } from "./TrajectoryMarkdown";
 import type {
   RenderableTrajectory,
@@ -348,7 +349,11 @@ function TimelineItem({
         <strong>{item.role === "user" ? "You" : assistantLabel}</strong>
         <time dateTime={item.timestamp}>{formatTimestamp(item.timestamp)}</time>
       </header>
-      <TrajectoryMarkdown text={item.content} onOpenUrl={onOpenUrl} />
+      <MessageContent
+        text={item.content}
+        collapseMarkers={item.role === "user"}
+        onOpenUrl={onOpenUrl}
+      />
     </article>
   );
 }

@@ -185,6 +185,69 @@
   font-size: var(--trj-caption-font-size);
 }
 
+.trj-message-content,
+.trj-tagged-instruction {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+}
+
+.trj-message-marker-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.trj-image-marker {
+  color: var(--trj-quiet-text);
+  font-family: var(--trj-font-mono);
+  font-size: 0.9em;
+}
+
+.trj-tagged-instruction-toggle {
+  justify-self: start;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0 1px;
+  border: 0;
+  color: var(--trj-quiet-text);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.trj-tagged-instruction-toggle:hover {
+  color: var(--trj-soft);
+}
+
+.trj-tagged-instruction-toggle:focus-visible {
+  outline: 2px solid var(--trj-accent);
+  outline-offset: 2px;
+}
+
+.trj-tagged-instruction-content {
+  max-height: 320px;
+  margin: 0;
+  overflow: auto;
+  padding: 9px 10px;
+  border: 1px solid var(--trj-line);
+  border-radius: var(--trj-card-radius);
+  color: var(--trj-quiet-text);
+  background: var(--trj-inset-surface);
+  font-family: var(--trj-font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .trj-activity,
 .trj-diagnostics,
 .trj-raw {

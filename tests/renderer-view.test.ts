@@ -107,6 +107,40 @@ test("empty trajectories show only the empty-records placeholder", () => {
   );
 });
 
+test("user message markers collapse without mounting hidden payloads or images", () => {
+  const markup = renderToStaticMarkup(
+    createElement(TrajectoryRenderer, {
+      trajectory: {
+        id: "marker-session",
+        source: "claude-code",
+        records: [
+          {
+            role: "user",
+            content: [
+              "Review [Image: source: /private/cache/paste.png].",
+              "",
+              "<system-reminder>",
+              "Hidden instruction body.",
+              "</system-reminder>",
+              "",
+              "Keep this visible.",
+            ].join("\n"),
+            timestamp: "2026-07-27T00:00:00.000Z",
+          },
+        ],
+        diagnostics: [],
+      },
+    }),
+  );
+
+  assert.match(markup, /class="trj-image-marker">\[Image\]<\/span>/);
+  assert.match(markup, /&lt;system-reminder&gt;/);
+  assert.match(markup, /Keep this visible\./);
+  assert.doesNotMatch(markup, /\/private\/cache\/paste\.png/);
+  assert.doesNotMatch(markup, /Hidden instruction body\./);
+  assert.doesNotMatch(markup, /<img/);
+});
+
 test("requested virtualization does not mount the full timeline before its scroll ref", () => {
   const markup = renderToStaticMarkup(
     createElement(TrajectoryRenderer, {
