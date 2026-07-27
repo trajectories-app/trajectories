@@ -290,6 +290,7 @@ button:disabled {
 }
 
 .source-sidebar {
+  position: relative;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   overflow: hidden;
@@ -553,11 +554,51 @@ button:disabled {
 }
 
 .session-pane {
+  position: relative;
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
   overflow: hidden;
   border-right: 1px solid var(--line);
   background: var(--sessions);
+}
+
+.pane-resize-handle {
+  position: absolute;
+  z-index: 8;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 7px;
+  outline: none;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.pane-resize-handle::after {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 1px;
+  background: transparent;
+  content: "";
+  transition: background-color 120ms ease;
+}
+
+.pane-resize-handle:hover::after,
+.pane-resize-handle:focus-visible::after,
+.app-shell.is-resizing-panes .pane-resize-handle::after {
+  background: var(--focus);
+}
+
+.pane-resize-handle:focus-visible {
+  box-shadow: inset -2px 0 0 color-mix(in srgb, var(--focus) 45%, transparent);
+}
+
+.app-shell.is-resizing-panes .three-pane {
+  transition: none;
+  cursor: col-resize;
+  user-select: none;
 }
 
 .pane-heading {

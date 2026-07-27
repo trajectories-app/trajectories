@@ -208,6 +208,35 @@ test("search uses backend results without replacing the saved selection", async 
         null,
       ),
     );
+    const agentsResize = testing.screen.getByRole("separator", {
+      name: "Resize agents pane",
+    });
+    const sessionsResize = testing.screen.getByRole("separator", {
+      name: "Resize sessions pane",
+    });
+    assert.equal(agentsResize.getAttribute("aria-valuemin"), "168");
+    assert.equal(agentsResize.getAttribute("aria-valuemax"), "320");
+    assert.equal(agentsResize.getAttribute("aria-valuenow"), "222");
+    assert.equal(sessionsResize.getAttribute("aria-valuemin"), "240");
+    assert.equal(sessionsResize.getAttribute("aria-valuenow"), "324");
+    testing.fireEvent.keyDown(agentsResize, { key: "ArrowRight" });
+    assert.equal(agentsResize.getAttribute("aria-valuenow"), "234");
+    assert.equal(
+      dom.window.document
+        .querySelector<HTMLElement>(".app-shell")
+        ?.style.getPropertyValue("--source-pane-width"),
+      "234px",
+    );
+    testing.fireEvent.keyDown(sessionsResize, { key: "ArrowLeft" });
+    assert.equal(sessionsResize.getAttribute("aria-valuenow"), "312");
+    assert.equal(
+      dom.window.document
+        .querySelector<HTMLElement>(".app-shell")
+        ?.style.getPropertyValue("--session-pane-width"),
+      "312px",
+    );
+    testing.fireEvent.doubleClick(agentsResize);
+    assert.equal(agentsResize.getAttribute("aria-valuenow"), "222");
     assert.equal(testing.screen.queryByRole("listbox"), null);
     assert.ok(testing.screen.getByRole("list", { name: "Sessions" }));
     assert.ok(

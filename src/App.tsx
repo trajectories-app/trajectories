@@ -25,6 +25,8 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import { TrajectoryRenderer, trajectoryStats } from "@trajectories/renderer";
@@ -61,11 +63,180 @@ type CopyStatus = "idle" | "copied" | "error";
 const THEME_KEY = "trajectories.theme";
 const INSPECTOR_KEY = "trajectories.inspector";
 const WELCOME_KEY = "trajectories.welcomed";
+const SOURCE_PANE_WIDTH_KEY = "trajectories.source-pane-width";
+const SESSION_PANE_WIDTH_KEY = "trajectories.session-pane-width";
+const SOURCE_PANE_MIN_WIDTH = 168;
+const SOURCE_PANE_MAX_WIDTH = 320;
+const SESSION_PANE_MIN_WIDTH = 240;
+const SESSION_PANE_MAX_WIDTH = 480;
+const SOURCE_PANE_DEFAULT_WIDTH = 222;
+const SESSION_PANE_DEFAULT_WIDTH = 324;
+const COMPACT_SOURCE_PANE_DEFAULT_WIDTH = 202;
+const COMPACT_SESSION_PANE_DEFAULT_WIDTH = 290;
+const COMPACT_LAYOUT_BREAKPOINT = 980;
+const CONTENT_PANE_MIN_WIDTH = 380;
+const COMPACT_CONTENT_PANE_MIN_WIDTH = 340;
+const PANE_RESIZE_STEP = 12;
 const RUNNING_IN_TAURI = "__TAURI_INTERNALS__" in window;
 // The first launch normalizes a small recent slice per source before the
 // full pass so the library is browsable within seconds instead of after a
 // complete index of every local store.
 const FIRST_LAUNCH_PREVIEW_LIMIT = 60;
+
+interface PaneWidths {
+  sources: number;
+  sessions: number;
+}
+
+function clamp(value: number, minimum: number, maximum: number) {
+  return Math.min(maximum, Math.max(minimum, value));
+}
+
+function paneWidthBudget(viewportWidth: number) {
+  const contentWidth =
+    viewportWidth <= COMPACT_LAYOUT_BREAKPOINT
+      ? COMPACT_CONTENT_PANE_MIN_WIDTH
+      : CONTENT_PANE_MIN_WIDTH;
+  return Math.max(
+    SOURCE_PANE_MIN_WIDTH + SESSION_PANE_MIN_WIDTH,
+    viewportWidth - contentWidth,
+  );
+}
+
+function fitPaneWidths(widths: PaneWidths, viewportWidth: number): PaneWidths {
+  let sources = clamp(
+    widths.sources,
+    SOURCE_PANE_MIN_WIDTH,
+    SOURCE_PANE_MAX_WIDTH,
+  );
+  let sessions = clamp(
+    widths.sessions,
+    SESSION_PANE_MIN_WIDTH,
+    SESSION_PANE_MAX_WIDTH,
+  );
+  let overflow = sources + sessions - paneWidthBudget(viewportWidth);
+  if (overflow > 0) {
+    const sessionReduction = Math.min(
+      overflow,
+      sessions - SESSION_PANE_MIN_WIDTH,
+    );
+    sessions -= sessionReduction;
+    overflow -= sessionReduction;
+  }
+  if (overflow > 0) {
+    sources -= Math.min(overflow, sources - SOURCE_PANE_MIN_WIDTH);
+  }
+  return { sources, sessions };
+}
+
+function storedPaneWidth(key: string, fallback: number) {
+  try {
+    const stored = Number(window.localStorage.getItem(key));
+    return Number.isFinite(stored) && stored > 0 ? stored : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function initialPaneWidths() {
+  const compact = window.innerWidth <= COMPACT_LAYOUT_BREAKPOINT;
+  return fitPaneWidths(
+    {
+      sources: storedPaneWidth(
+        SOURCE_PANE_WIDTH_KEY,
+        compact
+          ? COMPACT_SOURCE_PANE_DEFAULT_WIDTH
+          : SOURCE_PANE_DEFAULT_WIDTH,
+      ),
+      sessions: storedPaneWidth(
+        SESSION_PANE_WIDTH_KEY,
+        compact
+          ? COMPACT_SESSION_PANE_DEFAULT_WIDTH
+          : SESSION_PANE_DEFAULT_WIDTH,
+      ),
+    },
+    window.innerWidth,
+  );
+}
+
+function PaneResizeHandle({
+  label,
+  value,
+  minimum,
+  maximum,
+  defaultValue,
+  onChange,
+  onResizingChange,
+}: {
+  label: string;
+  value: number;
+  minimum: number;
+  maximum: number;
+  defaultValue: number;
+  onChange: (value: number) => void;
+  onResizingChange: (resizing: boolean) => void;
+}) {
+  const drag = useRef<{
+    pointerId: number;
+    startX: number;
+    startValue: number;
+  } | null>(null);
+
+  const finishDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (drag.current?.pointerId !== event.pointerId) return;
+    drag.current = null;
+    onResizingChange(false);
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    let next: number | undefined;
+    if (event.key === "ArrowLeft") next = value - PANE_RESIZE_STEP;
+    if (event.key === "ArrowRight") next = value + PANE_RESIZE_STEP;
+    if (event.key === "Home") next = minimum;
+    if (event.key === "End") next = maximum;
+    if (next === undefined) return;
+    event.preventDefault();
+    onChange(next);
+  };
+
+  return (
+    <div
+      className="pane-resize-handle"
+      role="separator"
+      tabIndex={0}
+      aria-label={label}
+      aria-orientation="vertical"
+      aria-valuemin={minimum}
+      aria-valuemax={maximum}
+      aria-valuenow={Math.round(value)}
+      aria-valuetext={`${Math.round(value)} pixels`}
+      title={`${label} (double-click to reset)`}
+      onDoubleClick={() => onChange(defaultValue)}
+      onKeyDown={handleKeyDown}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        drag.current = {
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startValue: value,
+        };
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        onResizingChange(true);
+      }}
+      onPointerMove={(event) => {
+        const current = drag.current;
+        if (!current || current.pointerId !== event.pointerId) return;
+        onChange(current.startValue + event.clientX - current.startX);
+      }}
+      onPointerUp={finishDrag}
+      onPointerCancel={finishDrag}
+    />
+  );
+}
 
 function initialTheme(): Theme {
   try {
@@ -178,6 +349,9 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [sourcesVisible, setSourcesVisible] = useState(true);
   const [sessionsVisible, setSessionsVisible] = useState(true);
+  const [paneWidths, setPaneWidths] = useState<PaneWidths>(initialPaneWidths);
+  const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
+  const [resizingPane, setResizingPane] = useState(false);
   const [showUnusedAgents, setShowUnusedAgents] = useState(false);
   const [showEmpties, setShowEmpties] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(initialInspectorOpen);
@@ -215,6 +389,34 @@ export default function App() {
   const rowCopyTimer = useRef<number | undefined>(undefined);
   const skipNextSessionAutoScroll = useRef(false);
   const sessionSearchRef = useRef<HTMLInputElement>(null);
+
+  const resizeSourcePane = useCallback((width: number) => {
+    setPaneWidths((current) => {
+      const maximum = Math.max(
+        SOURCE_PANE_MIN_WIDTH,
+        Math.min(
+          SOURCE_PANE_MAX_WIDTH,
+          paneWidthBudget(window.innerWidth) - current.sessions,
+        ),
+      );
+      const sources = clamp(width, SOURCE_PANE_MIN_WIDTH, maximum);
+      return sources === current.sources ? current : { ...current, sources };
+    });
+  }, []);
+
+  const resizeSessionPane = useCallback((width: number) => {
+    setPaneWidths((current) => {
+      const maximum = Math.max(
+        SESSION_PANE_MIN_WIDTH,
+        Math.min(
+          SESSION_PANE_MAX_WIDTH,
+          paneWidthBudget(window.innerWidth) - current.sources,
+        ),
+      );
+      const sessions = clamp(width, SESSION_PANE_MIN_WIDTH, maximum);
+      return sessions === current.sessions ? current : { ...current, sessions };
+    });
+  }, []);
 
   const updateSource = useCallback((next: SourceLibrary) => {
     setLibrary((current) => {
@@ -633,6 +835,37 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        SOURCE_PANE_WIDTH_KEY,
+        String(Math.round(paneWidths.sources)),
+      );
+      window.localStorage.setItem(
+        SESSION_PANE_WIDTH_KEY,
+        String(Math.round(paneWidths.sessions)),
+      );
+    } catch {
+      // Storage can be unavailable in privacy-restricted webviews.
+    }
+  }, [paneWidths]);
+
+  useEffect(() => {
+    const handleResize = () => {
+      const nextViewportWidth = window.innerWidth;
+      setViewportWidth(nextViewportWidth);
+      setPaneWidths((current) => {
+        const next = fitPaneWidths(current, nextViewportWidth);
+        return next.sources === current.sources &&
+          next.sessions === current.sessions
+          ? current
+          : next;
+      });
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+  useEffect(() => {
     trajectoryScrollElement?.scrollTo({ top: 0 });
   }, [source, selectedTrajectory?.id, trajectoryScrollElement]);
 
@@ -929,13 +1162,33 @@ export default function App() {
     `theme-${theme}`,
     sourcesVisible ? "" : "sources-collapsed",
     sessionsVisible ? "" : "sessions-collapsed",
+    resizingPane ? "is-resizing-panes" : "",
     showingWelcome ? "showing-welcome" : "",
   ]
     .filter(Boolean)
     .join(" ");
+  const paneStyle = {
+    "--source-pane-width": `${paneWidths.sources}px`,
+    "--session-pane-width": `${paneWidths.sessions}px`,
+  } as CSSProperties;
+  const compactLayout = viewportWidth <= COMPACT_LAYOUT_BREAKPOINT;
+  const sourcePaneMaximum = Math.max(
+    SOURCE_PANE_MIN_WIDTH,
+    Math.min(
+      SOURCE_PANE_MAX_WIDTH,
+      paneWidthBudget(viewportWidth) - paneWidths.sessions,
+    ),
+  );
+  const sessionPaneMaximum = Math.max(
+    SESSION_PANE_MIN_WIDTH,
+    Math.min(
+      SESSION_PANE_MAX_WIDTH,
+      paneWidthBudget(viewportWidth) - paneWidths.sources,
+    ),
+  );
 
   return (
-    <div className={appClass}>
+    <div className={appClass} style={paneStyle}>
       <header className="titlebar" data-tauri-drag-region>
         <div className="titlebar-left" data-tauri-drag-region>
           <div
@@ -1170,6 +1423,19 @@ export default function App() {
               <span className="source-option-label">Show unused agents</span>
             </label>
           </div>
+          <PaneResizeHandle
+            label="Resize agents pane"
+            value={paneWidths.sources}
+            minimum={SOURCE_PANE_MIN_WIDTH}
+            maximum={sourcePaneMaximum}
+            defaultValue={
+              compactLayout
+                ? COMPACT_SOURCE_PANE_DEFAULT_WIDTH
+                : SOURCE_PANE_DEFAULT_WIDTH
+            }
+            onChange={resizeSourcePane}
+            onResizingChange={setResizingPane}
+          />
         </nav>
 
         <section className="session-pane" aria-label={`${sourceInfo.label} sessions`}>
@@ -1411,6 +1677,19 @@ export default function App() {
               </div>
             )}
           </div>
+          <PaneResizeHandle
+            label="Resize sessions pane"
+            value={paneWidths.sessions}
+            minimum={SESSION_PANE_MIN_WIDTH}
+            maximum={sessionPaneMaximum}
+            defaultValue={
+              compactLayout
+                ? COMPACT_SESSION_PANE_DEFAULT_WIDTH
+                : SESSION_PANE_DEFAULT_WIDTH
+            }
+            onChange={resizeSessionPane}
+            onResizingChange={setResizingPane}
+          />
         </section>
 
         <section className="content-pane" aria-label="Session">
