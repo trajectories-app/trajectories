@@ -5,19 +5,20 @@ import {
   BrainCircuit,
   Dna,
   Hand,
-  Pi,
   Terminal,
   Waypoints,
 } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
 import type { TrajectorySource } from "../types";
+import { PiAgentIcon } from "./icons/PiAgentIcon";
 
 /**
  * A consistent outline vocabulary for agent sources.
  *
  * Meteor supplies the agent/provider marks it has: Claude Code, OpenAI for
- * Codex, and a crab for OpenClaw. The remaining sources use semantic Lucide
- * marks so every icon shares the same 24px grid, round caps, and 2px stroke.
+ * Codex, and a crab for OpenClaw. Pi uses an outline adaptation of its
+ * official mark; the remaining sources use semantic Lucide marks. Every icon
+ * shares the same 24px grid, round caps, and 2px stroke.
  */
 interface OutlineIconProps extends SVGProps<SVGSVGElement> {
   size?: string | number;
@@ -34,7 +35,7 @@ const SOURCE_ICONS: Record<TrajectorySource, OutlineIcon> = {
   hermes: Dna,
   openclaw: Crab,
   openhands: Hand,
-  pi: Pi,
+  pi: PiAgentIcon,
 };
 
 export function SourceIcon({
