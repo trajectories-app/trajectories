@@ -227,9 +227,21 @@ test("search uses backend results without replacing the saved selection", async 
         ?.style.height,
       "53px",
     );
+    assert.equal(
+      dom.window.document
+        .querySelector('.session-chip[title="Anthropic Claude Code JSONL sessions"]')
+        ?.querySelector(".session-chip-count")?.textContent,
+      "2",
+    );
+    assert.equal(
+      dom.window.document
+        .querySelector('.session-chip[title="OpenAI Codex rollout sessions"]')
+        ?.querySelector(".session-chip-count")?.textContent,
+      "1",
+    );
     const allSessions = testing.screen.getByRole("button", { name: /^All/ });
     assert.equal(
-      dom.window.document.querySelector(".source-select"),
+      dom.window.document.querySelector(".session-chips .session-chip"),
       allSessions,
     );
     testing.fireEvent.click(allSessions);
@@ -274,8 +286,8 @@ test("search uses backend results without replacing the saved selection", async 
       dom.window.document.querySelectorAll(".titlebar-left button"),
     );
     assert.deepEqual(
-      titlebarButtons.slice(0, 3).map((button) => button.getAttribute("aria-label")),
-      ["Open Trajectories welcome", "Hide sources", "Hide sessions"],
+      titlebarButtons.slice(0, 2).map((button) => button.getAttribute("aria-label")),
+      ["Open Trajectories welcome", "Hide sessions"],
     );
     const titlebar = dom.window.document.querySelector(".titlebar");
     assert.ok(titlebar?.hasAttribute("data-tauri-drag-region"));
@@ -308,26 +320,12 @@ test("search uses backend results without replacing the saved selection", async 
         null,
       ),
     );
-    const agentsResize = testing.screen.getByRole("separator", {
-      name: "Resize agents pane",
-    });
     const sessionsResize = testing.screen.getByRole("separator", {
       name: "Resize sessions pane",
     });
-    assert.equal(agentsResize.getAttribute("aria-valuemin"), "168");
-    assert.equal(agentsResize.getAttribute("aria-valuemax"), "320");
-    assert.equal(agentsResize.getAttribute("aria-valuenow"), "222");
     assert.equal(sessionsResize.getAttribute("aria-valuemin"), "240");
     assert.equal(sessionsResize.getAttribute("aria-valuenow"), "324");
     trajectoryScrolls.length = 0;
-    testing.fireEvent.keyDown(agentsResize, { key: "ArrowRight" });
-    assert.equal(agentsResize.getAttribute("aria-valuenow"), "234");
-    assert.equal(
-      dom.window.document
-        .querySelector<HTMLElement>(".app-shell")
-        ?.style.getPropertyValue("--source-pane-width"),
-      "234px",
-    );
     testing.fireEvent.keyDown(sessionsResize, { key: "ArrowLeft" });
     assert.equal(sessionsResize.getAttribute("aria-valuenow"), "312");
     assert.equal(
@@ -336,8 +334,8 @@ test("search uses backend results without replacing the saved selection", async 
         ?.style.getPropertyValue("--session-pane-width"),
       "312px",
     );
-    testing.fireEvent.doubleClick(agentsResize);
-    assert.equal(agentsResize.getAttribute("aria-valuenow"), "222");
+    testing.fireEvent.doubleClick(sessionsResize);
+    assert.equal(sessionsResize.getAttribute("aria-valuenow"), "324");
     assert.equal(trajectoryScrolls.length, 0);
     await testing.screen.findByText("1 of 3");
     assert.equal(
@@ -575,14 +573,12 @@ test("search uses backend results without replacing the saved selection", async 
     );
     await testing.screen.findByRole("heading", { name: first.title });
 
-    const primarySourceTabs =
-      dom.window.document.querySelector(".source-tabs");
+    const libraryChips =
+      dom.window.document.querySelector(".session-chips");
     assert.deepEqual(
-      Array.from(
-        primarySourceTabs?.querySelectorAll(".source-select") ?? [],
-      )
+      Array.from(libraryChips?.querySelectorAll(".session-chip") ?? [])
         .slice(0, 2)
-        .map((button) => button.textContent?.match(/^[A-Za-z]+/)?.[0]),
+        .map((button) => button.textContent?.match(/[A-Za-z]+/)?.[0]),
       ["All", "Starred"],
     );
     testing.fireEvent.click(

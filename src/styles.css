@@ -61,7 +61,6 @@ button:disabled {
   --line-strong: rgba(255, 255, 255, 0.11);
   --chrome: #1b1d1c;
   --titlebar: var(--chrome);
-  --sidebar: var(--chrome);
   --sessions: var(--chrome);
   --content: #131414;
   --shadow-raise: 0 2px 8px rgba(0, 0, 0, 0.18), 0 12px 30px rgba(0, 0, 0, 0.28);
@@ -84,12 +83,10 @@ button:disabled {
   --danger-border: rgba(190, 79, 70, 0.18);
   --danger-surface: rgba(173, 70, 62, 0.07);
   --titlebar-height: 50px;
-  --source-pane-width: 222px;
   --session-pane-width: 324px;
   --content-pane-min-width: 380px;
   --control-radius: 7px;
   --card-radius: 8px;
-  --agent-mark-size: 26px;
   --action-padding: 5px 8px;
   --caption-font-size: 10.5px;
   --meta-line-font-size: 11px;
@@ -133,7 +130,6 @@ button:disabled {
 
 /* Source accents were tuned for dark ground; deepen them on light so the
    agent marks hold contrast against paper. */
-.app-shell.theme-light .source-mark,
 .app-shell.theme-light .content-source-mark {
   color: color-mix(in srgb, var(--source-accent) 60%, #24352c);
   border-color: color-mix(in srgb, var(--source-accent) 52%, rgba(34, 50, 42, 0.3));
@@ -148,8 +144,8 @@ button:disabled {
 
 /* Glass & depth: on macOS the window config places an NSVisualEffectView
    (sidebar material) behind the webview, and the chrome plane thins to a
-   tint over it. The reading plane and the session list stay opaque paper —
-   glass is for furniture only. */
+   tint over it. With one sidebar left, the session pane is the glass; the
+   reading plane stays opaque paper. */
 :root:has(.app-shell.vibrancy) {
   background: transparent;
 }
@@ -162,8 +158,8 @@ button:disabled {
   background: color-mix(in srgb, var(--chrome) 55%, transparent);
 }
 
-.app-shell.vibrancy .source-sidebar {
-  background: color-mix(in srgb, var(--chrome) 42%, transparent);
+.app-shell.vibrancy .session-pane {
+  background: color-mix(in srgb, var(--chrome) 55%, transparent);
 }
 
 /* System "Reduce transparency" makes the effect view opaque; match it. */
@@ -180,8 +176,8 @@ button:disabled {
     background: var(--titlebar);
   }
 
-  .app-shell.vibrancy .source-sidebar {
-    background: var(--sidebar);
+  .app-shell.vibrancy .session-pane {
+    background: var(--sessions);
   }
 }
 
@@ -301,155 +297,35 @@ button:disabled {
   height: 24px;
 }
 
-.three-pane {
+.two-pane {
   display: grid;
   grid-template-columns:
-    var(--source-pane-width) var(--session-pane-width)
+    var(--session-pane-width)
     minmax(var(--content-pane-min-width), 1fr);
   min-width: 0;
   min-height: 0;
   transition: grid-template-columns var(--pane-transition-duration) ease;
 }
 
-.app-shell.showing-welcome .three-pane {
+.app-shell.showing-welcome .two-pane {
   display: none;
 }
 
-.app-shell.sources-collapsed .three-pane {
-  grid-template-columns:
-    0 var(--session-pane-width)
-    minmax(var(--content-pane-min-width), 1fr);
+.app-shell.sessions-collapsed .two-pane {
+  grid-template-columns: 0 minmax(var(--content-pane-min-width), 1fr);
 }
 
-.app-shell.sessions-collapsed .three-pane {
-  grid-template-columns:
-    var(--source-pane-width) 0
-    minmax(var(--content-pane-min-width), 1fr);
-}
-
-.app-shell.sources-collapsed.sessions-collapsed .three-pane {
-  grid-template-columns: 0 0 minmax(var(--content-pane-min-width), 1fr);
-}
-
-.source-sidebar,
 .session-pane,
 .content-pane {
   min-width: 0;
   min-height: 0;
 }
 
-.source-sidebar {
-  position: relative;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  overflow: hidden;
-  border-right: 1px solid var(--line-faint);
-  background: var(--sidebar);
-}
-
-.sidebar-scroll {
-  min-height: 0;
-  overflow-y: auto;
-  padding-top: 12px;
-  padding-bottom: 8px;
-}
-
-.sidebar-section-label {
-  padding: 16px 16px 5px;
-  color: var(--subtle);
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-}
-
-.smart-list-mark {
-  display: grid;
-  width: var(--agent-mark-size);
-  height: var(--agent-mark-size);
-  flex: 0 0 auto;
-  place-items: center;
-  color: var(--accent);
-}
-
-.source-tab.smart-list {
-  position: relative;
-}
-
-.smart-list-remove {
-  position: absolute;
-  top: 50%;
-  right: 6px;
-  display: grid;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  place-items: center;
-  border: 0;
-  border-radius: 5px;
-  color: var(--muted);
-  background: transparent;
-  opacity: 0;
-  transform: translateY(-50%);
-  cursor: pointer;
-}
-
-.source-tab.smart-list:hover .smart-list-remove,
-.smart-list-remove:focus-visible {
-  opacity: 1;
-}
-
-.source-tab.smart-list:hover .source-count,
-.source-tab:has(.source-refresh):hover :is(.source-count, .source-error-dot) {
-  opacity: 0;
-}
-
-/* Per-agent refresh appears under the cursor, where the count was. */
-.source-refresh {
-  position: absolute;
-  top: 50%;
-  right: 6px;
-  display: grid;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  place-items: center;
-  border: 0;
-  border-radius: 5px;
-  color: var(--muted);
-  background: transparent;
-  opacity: 0;
-  transform: translateY(-50%);
-  cursor: pointer;
-}
-
-.source-tab:hover .source-refresh,
-.source-refresh:focus-visible {
-  opacity: 1;
-}
-
-.source-refresh:hover {
-  color: var(--text);
-  background: var(--hover);
-}
-
-.smart-list-remove:hover {
-  color: var(--danger);
-  background: var(--hover);
-}
-
-.sources-collapsed .source-sidebar,
 .sessions-collapsed .session-pane {
   visibility: hidden;
 }
 
-.sidebar-heading-row {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-}
-
-.sidebar-heading-row h1 {
+.heading-title-row h1 {
   position: relative;
   top: -3px;
   margin: 0;
@@ -458,55 +334,103 @@ button:disabled {
   letter-spacing: -0.0175em;
 }
 
-.sidebar-heading-row .header-action {
+.heading-actions {
   position: relative;
   top: -1px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
-.source-tabs {
-  padding: 0 9px;
-  overflow-y: auto;
+/* The whole former sidebar in one wrapping row: All, Starred, each agent,
+   and saved smart lists as chips above the session list. */
+.session-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 2px 11px;
 }
 
-.source-tab {
-  position: relative;
-  display: block;
-  width: 100%;
-  margin: 1px 0;
-  border-radius: var(--card-radius);
+.session-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3.5px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
   color: var(--soft);
+  background: transparent;
+  font-size: var(--caption-font-size);
+  font-weight: 520;
+  cursor: pointer;
 }
 
-.source-tab:hover {
+.session-chip:hover {
   color: var(--text);
   background: var(--hover);
 }
 
-.source-tab.selected {
+.session-chip.selected {
+  border-color: transparent;
   color: var(--text);
   background: var(--selected);
 }
 
-.source-select {
+.session-chip-count {
+  color: color-mix(in srgb, currentColor 62%, transparent);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.chip-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 2.5px;
+  background: var(--source-accent);
+}
+
+.app-shell.theme-light .chip-dot {
+  background: color-mix(in srgb, var(--source-accent) 60%, #24352c);
+}
+
+.smart-chip-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.smart-chip-wrap .session-chip {
+  padding-right: 22px;
+}
+
+.chip-remove {
+  position: absolute;
+  top: 50%;
+  right: 4px;
   display: grid;
-  width: 100%;
-  grid-template-columns: var(--agent-mark-size) minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-  padding: 7px 9px 7px 7px;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  place-items: center;
   border: 0;
-  color: inherit;
+  border-radius: 50%;
+  color: var(--muted);
   background: transparent;
-  text-align: left;
+  opacity: 0;
+  transform: translateY(-50%);
   cursor: pointer;
 }
 
-.source-select > .spin {
-  color: var(--subtle);
+.smart-chip-wrap:hover .chip-remove,
+.chip-remove:focus-visible {
+  opacity: 1;
 }
 
-.source-mark,
+.chip-remove:hover {
+  color: var(--danger);
+  background: var(--hover);
+}
+
 .content-source-mark {
   display: grid;
   flex: 0 0 auto;
@@ -516,63 +440,18 @@ button:disabled {
   background: color-mix(in srgb, var(--source-accent) 10%, transparent);
 }
 
-.source-mark {
-  width: var(--agent-mark-size);
-  height: var(--agent-mark-size);
-  border-radius: var(--control-radius);
-}
-
-.source-mark:is(
-    [data-source="deepagents"],
-    [data-source="letta-code"],
-    [data-source="openclaw"],
-    [data-source="openhands"],
-    [data-source="pi"]
-  )
-  > svg {
-  transform: translateX(-0.5px);
-}
-
-.source-mark[data-source="codex"] > svg {
-  transform: translateX(-0.25px);
-}
-
-.source-name {
-  overflow: hidden;
-  font-size: var(--compact-heading-font-size);
-  font-weight: 520;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.source-count {
-  min-width: 30px;
-  color: var(--subtle);
-  font-size: var(--caption-font-size);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.source-error-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--danger);
-}
-
 /* Library options (⋯): refresh-all and the visibility toggles live in a
-   small popover above the sidebar foot instead of standing in the chrome. */
-.sidebar-foot {
+   small popover under the heading instead of standing in the chrome. */
+.library-menu {
   position: relative;
-  display: flex;
-  padding: 8px 10px 10px;
+  display: inline-flex;
 }
 
-.sidebar-menu {
+.library-menu-pop {
   position: absolute;
-  z-index: 9;
-  bottom: calc(100% + 4px);
-  left: 10px;
+  z-index: 12;
+  top: calc(100% + 5px);
+  right: 0;
   display: flex;
   min-width: 188px;
   flex-direction: column;
@@ -584,8 +463,8 @@ button:disabled {
   box-shadow: var(--shadow-raise);
 }
 
-.sidebar-menu-action,
-.sidebar-menu label {
+.library-menu-action,
+.library-menu-pop label {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -595,25 +474,25 @@ button:disabled {
   color: var(--soft);
   background: transparent;
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12.5px;
   text-align: left;
   cursor: pointer;
   user-select: none;
 }
 
-.sidebar-menu-action:hover:not(:disabled),
-.sidebar-menu label:hover {
+.library-menu-action:hover:not(:disabled),
+.library-menu-pop label:hover {
   color: var(--text);
   background: var(--hover);
 }
 
-.sidebar-menu-separator {
+.library-menu-separator {
   height: 1px;
   margin: 4px 3px;
   background: var(--line);
 }
 
-.sidebar-menu input {
+.library-menu-pop input {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -645,20 +524,20 @@ button:disabled {
   transform: translateY(-1px) rotate(-45deg);
 }
 
-.sidebar-menu label:hover .source-option-checkbox {
+.library-menu-pop label:hover .source-option-checkbox {
   border-color: var(--muted);
 }
 
-.sidebar-menu input:checked + .source-option-checkbox {
+.library-menu-pop input:checked + .source-option-checkbox {
   border-color: var(--accent);
   background: var(--accent);
 }
 
-.sidebar-menu input:checked + .source-option-checkbox::after {
+.library-menu-pop input:checked + .source-option-checkbox::after {
   opacity: 1;
 }
 
-.sidebar-menu input:focus-visible + .source-option-checkbox {
+.library-menu-pop input:focus-visible + .source-option-checkbox {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -705,7 +584,7 @@ button:disabled {
   box-shadow: inset -2px 0 0 color-mix(in srgb, var(--focus) 45%, transparent);
 }
 
-.app-shell.is-resizing-panes .three-pane {
+.app-shell.is-resizing-panes .two-pane {
   transition: none;
   cursor: col-resize;
   user-select: none;
@@ -720,6 +599,9 @@ button:disabled {
 }
 
 .heading-title-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
   margin: 0 2px 13px;
 }
 
@@ -950,13 +832,13 @@ button:disabled {
 
 .session-row-source-icon {
   display: grid;
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
   flex: 0 0 auto;
   align-self: center;
   color: var(--source-accent);
   place-items: center;
-  transform: translateY(0.5px);
+  transform: translateY(0);
 }
 
 .session-row.selected .session-row-source-icon {
@@ -1203,25 +1085,22 @@ button:disabled {
   white-space: nowrap;
 }
 
+/* One inline run that truncates at its end — individual facts never get
+   crushed against each other as the pane narrows. */
 .content-stats {
-  display: flex;
+  display: block;
   min-width: 0;
   overflow: hidden;
-  flex-wrap: nowrap;
   margin: 3px 0 0;
   color: var(--muted);
   font-size: var(--meta-line-font-size);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .content-stats .dot-separated-item {
-  white-space: nowrap;
-}
-
-.content-stats time {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: inline;
   white-space: nowrap;
 }
 
@@ -1411,7 +1290,7 @@ button:disabled {
   flex: 0 0 auto;
   flex-direction: column;
   border-left: 1px solid var(--line);
-  background: var(--sidebar);
+  background: var(--sessions);
 }
 
 .inspector-tabs {
@@ -1431,7 +1310,7 @@ button:disabled {
   border-bottom: 2px solid transparent;
   color: var(--muted);
   background: transparent;
-  font-size: var(--meta-line-font-size);
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -1582,6 +1461,7 @@ button:disabled {
   flex: 1;
   justify-content: center;
   padding: 5px 8px;
+  font-size: 12.5px;
 }
 
 .inspector-actions .copy-error {
@@ -1861,7 +1741,6 @@ button:disabled {
 
 @media (max-width: 980px) {
   .app-shell {
-    --source-pane-width: 202px;
     --session-pane-width: 290px;
     --content-pane-min-width: 340px;
   }
@@ -1884,7 +1763,7 @@ button:disabled {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .three-pane {
+  .two-pane {
     transition: none;
   }
 

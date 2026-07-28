@@ -1,7 +1,6 @@
 import {
   Check,
   ChevronLeft,
-  ChevronRight,
   Copy,
   Ellipsis,
   Info,
@@ -10,8 +9,6 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
-  PanelRightClose,
-  PanelRightOpen,
   RefreshCw,
   Search,
   Star,
@@ -76,15 +73,10 @@ type ViewMode = "source" | "all" | "starred";
 const THEME_KEY = "trajectories.theme";
 const INSPECTOR_KEY = "trajectories.inspector";
 const WELCOME_KEY = "trajectories.welcomed";
-const SOURCE_PANE_WIDTH_KEY = "trajectories.source-pane-width";
 const SESSION_PANE_WIDTH_KEY = "trajectories.session-pane-width";
-const SOURCE_PANE_MIN_WIDTH = 168;
-const SOURCE_PANE_MAX_WIDTH = 320;
 const SESSION_PANE_MIN_WIDTH = 240;
 const SESSION_PANE_MAX_WIDTH = 480;
-const SOURCE_PANE_DEFAULT_WIDTH = 222;
 const SESSION_PANE_DEFAULT_WIDTH = 324;
-const COMPACT_SOURCE_PANE_DEFAULT_WIDTH = 202;
 const COMPACT_SESSION_PANE_DEFAULT_WIDTH = 290;
 const COMPACT_LAYOUT_BREAKPOINT = 980;
 const CONTENT_PANE_MIN_WIDTH = 380;
@@ -116,50 +108,24 @@ const MACOS_VIBRANCY =
 // complete index of every local store.
 const FIRST_LAUNCH_PREVIEW_LIMIT = 60;
 
-interface PaneWidths {
-  sources: number;
-  sessions: number;
-}
-
 function clamp(value: number, minimum: number, maximum: number) {
   return Math.min(maximum, Math.max(minimum, value));
 }
 
-function paneWidthBudget(viewportWidth: number) {
+function fitSessionPaneWidth(width: number, viewportWidth: number) {
   const contentWidth =
     viewportWidth <= COMPACT_LAYOUT_BREAKPOINT
       ? COMPACT_CONTENT_PANE_MIN_WIDTH
       : CONTENT_PANE_MIN_WIDTH;
-  return Math.max(
-    SOURCE_PANE_MIN_WIDTH + SESSION_PANE_MIN_WIDTH,
+  const budget = Math.max(
+    SESSION_PANE_MIN_WIDTH,
     viewportWidth - contentWidth,
   );
-}
-
-function fitPaneWidths(widths: PaneWidths, viewportWidth: number): PaneWidths {
-  let sources = clamp(
-    widths.sources,
-    SOURCE_PANE_MIN_WIDTH,
-    SOURCE_PANE_MAX_WIDTH,
-  );
-  let sessions = clamp(
-    widths.sessions,
+  return clamp(
+    width,
     SESSION_PANE_MIN_WIDTH,
-    SESSION_PANE_MAX_WIDTH,
+    Math.max(SESSION_PANE_MIN_WIDTH, Math.min(SESSION_PANE_MAX_WIDTH, budget)),
   );
-  let overflow = sources + sessions - paneWidthBudget(viewportWidth);
-  if (overflow > 0) {
-    const sessionReduction = Math.min(
-      overflow,
-      sessions - SESSION_PANE_MIN_WIDTH,
-    );
-    sessions -= sessionReduction;
-    overflow -= sessionReduction;
-  }
-  if (overflow > 0) {
-    sources -= Math.min(overflow, sources - SOURCE_PANE_MIN_WIDTH);
-  }
-  return { sources, sessions };
 }
 
 function storedPaneWidth(key: string, fallback: number) {
@@ -171,23 +137,15 @@ function storedPaneWidth(key: string, fallback: number) {
   }
 }
 
-function initialPaneWidths() {
+function initialSessionPaneWidth() {
   const compact = window.innerWidth <= COMPACT_LAYOUT_BREAKPOINT;
-  return fitPaneWidths(
-    {
-      sources: storedPaneWidth(
-        SOURCE_PANE_WIDTH_KEY,
-        compact
-          ? COMPACT_SOURCE_PANE_DEFAULT_WIDTH
-          : SOURCE_PANE_DEFAULT_WIDTH,
-      ),
-      sessions: storedPaneWidth(
-        SESSION_PANE_WIDTH_KEY,
-        compact
-          ? COMPACT_SESSION_PANE_DEFAULT_WIDTH
-          : SESSION_PANE_DEFAULT_WIDTH,
-      ),
-    },
+  return fitSessionPaneWidth(
+    storedPaneWidth(
+      SESSION_PANE_WIDTH_KEY,
+      compact
+        ? COMPACT_SESSION_PANE_DEFAULT_WIDTH
+        : SESSION_PANE_DEFAULT_WIDTH,
+    ),
     window.innerWidth,
   );
 }
@@ -380,7 +338,6 @@ export default function App() {
   } | null>(null);
   const [query, setQuery] = useState("");
   const [theme, setTheme] = useState<Theme>(initialTheme);
-  const [sourcesVisible, setSourcesVisible] = useState(true);
   const [sessionsVisible, setSessionsVisible] = useState(true);
   const [viewMode, setViewMode] = useState<ViewMode>("source");
   const showingAll = viewMode === "all";
@@ -391,7 +348,9 @@ export default function App() {
   const [starred, setStarred] = useState<StarredTrajectoryRef[]>(
     loadStarredTrajectories,
   );
-  const [paneWidths, setPaneWidths] = useState<PaneWidths>(initialPaneWidths);
+  const [sessionPaneWidth, setSessionPaneWidth] = useState(
+    initialSessionPaneWidth,
+  );
   const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
   const [resizingPane, setResizingPane] = useState(false);
   const [showUnusedAgents, setShowUnusedAgents] = useState(false);
@@ -402,9 +361,6 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [welcomeVisible, setWelcomeVisible] = useState(false);
   const [smartLists, setSmartLists] = useState<SmartList[]>(loadSmartLists);
-  const [smartListCounts, setSmartListCounts] = useState<
-    Record<string, number>
-  >({});
   const [trajectoryScrollElement, setTrajectoryScrollElement] =
     useState<HTMLDivElement | null>(null);
   const [trajectoryFindOpen, setTrajectoryFindOpen] = useState(false);
@@ -448,31 +404,10 @@ export default function App() {
     return () => window.removeEventListener("storage", syncStarredState);
   }, []);
 
-  const resizeSourcePane = useCallback((width: number) => {
-    setPaneWidths((current) => {
-      const maximum = Math.max(
-        SOURCE_PANE_MIN_WIDTH,
-        Math.min(
-          SOURCE_PANE_MAX_WIDTH,
-          paneWidthBudget(window.innerWidth) - current.sessions,
-        ),
-      );
-      const sources = clamp(width, SOURCE_PANE_MIN_WIDTH, maximum);
-      return sources === current.sources ? current : { ...current, sources };
-    });
-  }, []);
-
   const resizeSessionPane = useCallback((width: number) => {
-    setPaneWidths((current) => {
-      const maximum = Math.max(
-        SESSION_PANE_MIN_WIDTH,
-        Math.min(
-          SESSION_PANE_MAX_WIDTH,
-          paneWidthBudget(window.innerWidth) - current.sources,
-        ),
-      );
-      const sessions = clamp(width, SESSION_PANE_MIN_WIDTH, maximum);
-      return sessions === current.sessions ? current : { ...current, sessions };
+    setSessionPaneWidth((current) => {
+      const next = fitSessionPaneWidth(width, window.innerWidth);
+      return next === current ? current : next;
     });
   }, []);
 
@@ -1034,28 +969,21 @@ export default function App() {
   useEffect(() => {
     try {
       window.localStorage.setItem(
-        SOURCE_PANE_WIDTH_KEY,
-        String(Math.round(paneWidths.sources)),
-      );
-      window.localStorage.setItem(
         SESSION_PANE_WIDTH_KEY,
-        String(Math.round(paneWidths.sessions)),
+        String(Math.round(sessionPaneWidth)),
       );
     } catch {
       // Storage can be unavailable in privacy-restricted webviews.
     }
-  }, [paneWidths]);
+  }, [sessionPaneWidth]);
 
   useEffect(() => {
     const handleResize = () => {
       const nextViewportWidth = window.innerWidth;
       setViewportWidth(nextViewportWidth);
-      setPaneWidths((current) => {
-        const next = fitPaneWidths(current, nextViewportWidth);
-        return next.sources === current.sources &&
-          next.sessions === current.sessions
-          ? current
-          : next;
+      setSessionPaneWidth((current) => {
+        const next = fitSessionPaneWidth(current, nextViewportWidth);
+        return next === current ? current : next;
       });
     };
     window.addEventListener("resize", handleResize);
@@ -1145,46 +1073,6 @@ export default function App() {
     selectedSummary?.source,
     viewKey,
   ]);
-
-  // Smart-list counts: structural filters resolve against cached summaries;
-  // free text goes through the same full-text index the list search uses.
-  useEffect(() => {
-    let active = true;
-    if (!library || smartLists.length === 0) {
-      setSmartListCounts({});
-      return () => {
-        active = false;
-      };
-    }
-    void Promise.all(
-      smartLists.map(async (list) => {
-        const summaries = library.sources[list.source]?.trajectories ?? [];
-        const parsed = parseSessionQuery(list.query);
-        let candidates = summaries.filter(
-          (summary) =>
-            !isEmptyTrajectory(summary) &&
-            matchesStructuredFilters(summary, parsed),
-        );
-        const text = parsed.text.toLowerCase();
-        if (text) {
-          try {
-            const ids = new Set(
-              await backend.searchTrajectories(list.source, text),
-            );
-            candidates = candidates.filter((summary) => ids.has(summary.id));
-          } catch {
-            // Keep the structural count when the index is unavailable.
-          }
-        }
-        return [list.id, candidates.length] as const;
-      }),
-    ).then((entries) => {
-      if (active) setSmartListCounts(Object.fromEntries(entries));
-    });
-    return () => {
-      active = false;
-    };
-  }, [library, smartLists]);
 
   const selectSource = (next: TrajectorySource) => {
     setViewMode("source");
@@ -1481,7 +1369,6 @@ export default function App() {
     "app-shell",
     `theme-${theme}`,
     MACOS_VIBRANCY ? "vibrancy" : "",
-    sourcesVisible ? "" : "sources-collapsed",
     sessionsVisible ? "" : "sessions-collapsed",
     resizingPane ? "is-resizing-panes" : "",
     showingWelcome ? "showing-welcome" : "",
@@ -1489,23 +1376,12 @@ export default function App() {
     .filter(Boolean)
     .join(" ");
   const paneStyle = {
-    "--source-pane-width": `${paneWidths.sources}px`,
-    "--session-pane-width": `${paneWidths.sessions}px`,
+    "--session-pane-width": `${sessionPaneWidth}px`,
   } as CSSProperties;
   const compactLayout = viewportWidth <= COMPACT_LAYOUT_BREAKPOINT;
-  const sourcePaneMaximum = Math.max(
-    SOURCE_PANE_MIN_WIDTH,
-    Math.min(
-      SOURCE_PANE_MAX_WIDTH,
-      paneWidthBudget(viewportWidth) - paneWidths.sessions,
-    ),
-  );
-  const sessionPaneMaximum = Math.max(
-    SESSION_PANE_MIN_WIDTH,
-    Math.min(
-      SESSION_PANE_MAX_WIDTH,
-      paneWidthBudget(viewportWidth) - paneWidths.sources,
-    ),
+  const sessionPaneMaximum = fitSessionPaneWidth(
+    SESSION_PANE_MAX_WIDTH,
+    viewportWidth,
   );
 
   return (
@@ -1537,18 +1413,6 @@ export default function App() {
             }
           >
             <LineSquiggle size={17} />
-          </button>
-          <button
-            className="icon-button"
-            aria-label={sourcesVisible ? "Hide sources" : "Show sources"}
-            title={sourcesVisible ? "Hide sources" : "Show sources"}
-            onClick={() => setSourcesVisible((value) => !value)}
-          >
-            {sourcesVisible ? (
-              <PanelRightClose size={16} />
-            ) : (
-              <PanelRightOpen size={16} />
-            )}
           </button>
           <button
             className={`icon-button ${sessionsVisible ? "toggled" : ""}`}
@@ -1618,291 +1482,199 @@ export default function App() {
         ) : null}
       </header>
 
-      <main className="three-pane">
-        <nav className="source-sidebar" aria-label="Coding agents">
-          <div className="sidebar-scroll">
-            <div className="source-tabs">
-              <div
-                className={`source-tab ${showingAll ? "selected" : ""}`}
-                style={
-                  { "--source-accent": ALL_SOURCE.accent } as CSSProperties
-                }
-              >
-                <button
-                  className="source-select"
-                  aria-current={showingAll ? "page" : undefined}
-                  onClick={selectAll}
-                >
-                  <span className="source-mark" data-source="all">
-                    <List size={16} />
-                  </span>
-                  <span className="source-name">All</span>
-                  <span className="source-count">
-                    {allTrajectories.length.toLocaleString()}
-                  </span>
-                </button>
-                {!globalSync && syncing.size === 0 ? (
+      <main className="two-pane">
+        <section className="session-pane" aria-label={`${sourceInfo.label} sessions`}>
+          <div className="pane-heading session-heading">
+            <div className="heading-title-row">
+              <h1>{sourceInfo.label}</h1>
+              <div className="heading-actions">
+                <div className="library-menu" ref={libraryMenuRef}>
+                  {libraryMenuOpen ? (
+                    <div
+                      className="library-menu-pop"
+                      role="group"
+                      aria-label="Library options"
+                    >
+                      <button
+                        type="button"
+                        className="library-menu-action"
+                        disabled={globalSync || syncing.size > 0}
+                        onClick={() => {
+                          setLibraryMenuOpen(false);
+                          void syncAll();
+                        }}
+                      >
+                        <RefreshCw size={12} />
+                        Refresh all agents
+                      </button>
+                      <div
+                        className="library-menu-separator"
+                        role="presentation"
+                      />
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={showEmpties}
+                          onChange={(event) =>
+                            setShowEmpties(event.target.checked)
+                          }
+                        />
+                        <span
+                          className="source-option-checkbox"
+                          aria-hidden="true"
+                        />
+                        <span className="source-option-label">
+                          Show empty sessions
+                        </span>
+                      </label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={showUnusedAgents}
+                          onChange={(event) =>
+                            setShowUnusedAgents(event.target.checked)
+                          }
+                        />
+                        <span
+                          className="source-option-checkbox"
+                          aria-hidden="true"
+                        />
+                        <span className="source-option-label">
+                          Show unused agents
+                        </span>
+                      </label>
+                    </div>
+                  ) : null}
                   <button
                     type="button"
-                    className="source-refresh"
-                    aria-label="Refresh all agents"
-                    title="Refresh all agents"
-                    onClick={() => void syncAll()}
+                    className={`header-action header-icon-action${
+                      libraryMenuOpen ? " toggled" : ""
+                    }`}
+                    aria-label="Library options"
+                    aria-haspopup="true"
+                    aria-expanded={libraryMenuOpen}
+                    title="Library options"
+                    onClick={() => setLibraryMenuOpen((value) => !value)}
                   >
-                    <RefreshCw size={11} />
+                    <Ellipsis size={13} />
+                  </button>
+                </div>
+                {!showingStarred ? (
+                  <button
+                    type="button"
+                    className="header-action header-icon-action"
+                    aria-label={`Refresh ${sourceInfo.label} sessions`}
+                    title={
+                      !showingAll && sourceLibrary?.syncedAt
+                        ? `Refresh ${sourceInfo.label} sessions — updated ${new Date(
+                            sourceLibrary.syncedAt,
+                          ).toLocaleString()}`
+                        : `Refresh ${sourceInfo.label} sessions`
+                    }
+                    disabled={
+                      globalSync ||
+                      (showingAll ? syncing.size > 0 : syncing.has(source))
+                    }
+                    onClick={() =>
+                      void (showingAll ? syncAll() : syncOne(source))
+                    }
+                  >
+                    <RefreshCw size={13} />
                   </button>
                 ) : null}
               </div>
+            </div>
+            <nav className="session-chips" aria-label="Libraries">
+              <button
+                type="button"
+                className={`session-chip${showingAll ? " selected" : ""}`}
+                aria-current={showingAll ? "page" : undefined}
+                onClick={selectAll}
+              >
+                All
+              </button>
               {starredTrajectories.length ? (
-                <div
-                  className={`source-tab ${
-                    showingStarred ? "selected" : ""
+                <button
+                  type="button"
+                  className={`session-chip${
+                    showingStarred ? " selected" : ""
                   }`}
-                  style={
-                    { "--source-accent": STARRED_SOURCE.accent } as CSSProperties
-                  }
+                  aria-current={showingStarred ? "page" : undefined}
+                  onClick={selectStarred}
                 >
-                  <button
-                    className="source-select"
-                    aria-current={showingStarred ? "page" : undefined}
-                    onClick={selectStarred}
-                  >
-                    <span className="source-mark" data-source="starred">
-                      <Star size={16} />
-                    </span>
-                    <span className="source-name">Starred</span>
-                    <span className="source-count">
-                      {starredTrajectories.length.toLocaleString()}
-                    </span>
-                  </button>
-                </div>
+                  <Star size={10} aria-hidden="true" />
+                  Starred
+                </button>
               ) : null}
               {visibleSources.map((item) => {
-                const current = library?.sources[item.id];
+                const conversationCount =
+                  library?.sources[item.id]?.trajectories.length ?? 0;
                 const active =
                   !showingAggregate &&
                   item.id === source &&
                   !activeSmartList;
-                const isSyncing = syncing.has(item.id);
                 return (
-                  <div
+                  <button
                     key={item.id}
-                    className={`source-tab ${active ? "selected" : ""}`}
+                    type="button"
+                    className={`session-chip${active ? " selected" : ""}`}
                     style={
                       { "--source-accent": item.accent } as CSSProperties
                     }
+                    aria-current={active ? "page" : undefined}
+                    title={item.description}
+                    onClick={() => {
+                      setQuery("");
+                      selectSource(item.id);
+                    }}
                   >
-                    <button
-                      className="source-select"
-                      aria-current={active ? "page" : undefined}
-                      onClick={() => {
-                        setQuery("");
-                        selectSource(item.id);
-                      }}
-                    >
-                      <span className="source-mark" data-source={item.id}>
-                        <SourceIcon source={item.id} />
-                      </span>
-                      <span className="source-name">{item.label}</span>
-                      {isSyncing ? (
-                        <Spinner size={12} />
-                      ) : current?.error ? (
-                        <span
-                          className="source-error-dot"
-                          title={current.error}
-                          aria-label="Sync error"
-                        />
-                      ) : current ? (
-                        <span className="source-count">
-                          {current.trajectories.length.toLocaleString()}
-                          {current.complete ||
-                          (item.id === "deepagents" &&
-                            current.trajectories.length === 0)
-                            ? ""
-                            : "+"}
-                        </span>
-                      ) : null}
-                    </button>
-                    {!globalSync && !isSyncing ? (
-                      <button
-                        type="button"
-                        className="source-refresh"
-                        aria-label={`Refresh ${item.label}`}
-                        title={
-                          current?.syncedAt
-                            ? `Refresh ${item.label} — updated ${new Date(
-                                current.syncedAt,
-                              ).toLocaleString()}`
-                            : `Refresh ${item.label}`
-                        }
-                        onClick={() => void syncOne(item.id)}
-                      >
-                        <RefreshCw size={11} />
-                      </button>
-                    ) : null}
-                  </div>
+                    <i className="chip-dot" aria-hidden="true" />
+                    {item.label}
+                    <span className="session-chip-count" aria-hidden="true">
+                      {conversationCount.toLocaleString()}
+                    </span>
+                  </button>
                 );
               })}
-            </div>
-            {smartLists.length ? (
-              <>
-                <div className="sidebar-section-label">Smart Lists</div>
-                <div className="source-tabs smart-lists">
-                  {smartLists.map((list) => {
-                    const active =
-                      !showingAggregate &&
-                      list.source === source &&
-                      list.query === query.trim();
-                    const count = smartListCounts[list.id];
-                    return (
-                      <div
-                        key={list.id}
-                        className={`source-tab smart-list ${
-                          active ? "selected" : ""
-                        }`}
-                      >
-                        <button
-                          className="source-select"
-                          title={`${
-                            sourceDefinition(list.source).label
-                          } · ${list.query}`}
-                          onClick={() => openSmartList(list)}
-                        >
-                          <span className="smart-list-mark">
-                            <Star size={12} />
-                          </span>
-                          <span className="source-name">{list.name}</span>
-                          <span className="source-count">
-                            {count !== undefined
-                              ? count.toLocaleString()
-                              : ""}
-                          </span>
-                        </button>
-                        <button
-                          className="smart-list-remove"
-                          aria-label={`Delete smart list ${list.name}`}
-                          title="Delete smart list"
-                          onClick={() => removeSmartList(list.id)}
-                        >
-                          <X size={11} />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
-            ) : null}
-          </div>
-          <div className="sidebar-foot" ref={libraryMenuRef}>
-            {libraryMenuOpen ? (
-              <div
-                className="sidebar-menu"
-                role="group"
-                aria-label="Library options"
-              >
-                <button
-                  type="button"
-                  className="sidebar-menu-action"
-                  disabled={globalSync || syncing.size > 0}
-                  onClick={() => {
-                    setLibraryMenuOpen(false);
-                    void syncAll();
-                  }}
-                >
-                  <RefreshCw size={12} />
-                  Refresh all agents
-                </button>
-                <div className="sidebar-menu-separator" role="presentation" />
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={showEmpties}
-                    onChange={(event) => setShowEmpties(event.target.checked)}
-                  />
-                  <span className="source-option-checkbox" aria-hidden="true" />
-                  <span className="source-option-label">
-                    Show empty sessions
+              {smartLists.map((list) => {
+                const active =
+                  !showingAggregate &&
+                  list.source === source &&
+                  list.query === query.trim();
+                return (
+                  <span key={list.id} className="smart-chip-wrap">
+                    <button
+                      type="button"
+                      className={`session-chip${active ? " selected" : ""}`}
+                      aria-current={active ? "page" : undefined}
+                      title={`${
+                        sourceDefinition(list.source).label
+                      } · ${list.query}`}
+                      onClick={() => openSmartList(list)}
+                    >
+                      <Star size={10} aria-hidden="true" />
+                      {list.name}
+                    </button>
+                    <button
+                      type="button"
+                      className="chip-remove"
+                      aria-label={`Delete smart list ${list.name}`}
+                      title="Delete smart list"
+                      onClick={() => removeSmartList(list.id)}
+                    >
+                      <X size={10} />
+                    </button>
                   </span>
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={showUnusedAgents}
-                    onChange={(event) =>
-                      setShowUnusedAgents(event.target.checked)
-                    }
-                  />
-                  <span className="source-option-checkbox" aria-hidden="true" />
-                  <span className="source-option-label">
-                    Show unused agents
-                  </span>
-                </label>
-              </div>
-            ) : null}
-            <button
-              type="button"
-              className={`icon-button compact${libraryMenuOpen ? " toggled" : ""}`}
-              aria-label="Library options"
-              aria-haspopup="true"
-              aria-expanded={libraryMenuOpen}
-              title="Library options"
-              onClick={() => setLibraryMenuOpen((value) => !value)}
-            >
-              <Ellipsis size={15} />
-            </button>
-          </div>
-          <PaneResizeHandle
-            label="Resize agents pane"
-            value={paneWidths.sources}
-            minimum={SOURCE_PANE_MIN_WIDTH}
-            maximum={sourcePaneMaximum}
-            defaultValue={
-              compactLayout
-                ? COMPACT_SOURCE_PANE_DEFAULT_WIDTH
-                : SOURCE_PANE_DEFAULT_WIDTH
-            }
-            onChange={resizeSourcePane}
-            onResizingChange={setResizingPane}
-          />
-        </nav>
-
-        <section className="session-pane" aria-label={`${sourceInfo.label} sessions`}>
-          <div className="pane-heading session-heading">
-            <div className="heading-title-row sidebar-heading-row">
-              <h1>{sourceInfo.label}</h1>
-              {!showingStarred ? (
-                <button
-                  type="button"
-                  className="header-action header-icon-action"
-                  aria-label={`Refresh ${sourceInfo.label} sessions`}
-                  title={
-                    !showingAll && sourceLibrary?.syncedAt
-                      ? `Refresh ${sourceInfo.label} sessions — updated ${new Date(
-                          sourceLibrary.syncedAt,
-                        ).toLocaleString()}`
-                      : `Refresh ${sourceInfo.label} sessions`
-                  }
-                  disabled={
-                    globalSync ||
-                    (showingAll ? syncing.size > 0 : syncing.has(source))
-                  }
-                  onClick={() =>
-                    void (showingAll ? syncAll() : syncOne(source))
-                  }
-                >
-                  <RefreshCw size={13} />
-                </button>
-              ) : null}
-            </div>
-            {!searchPending ? (
-              <SessionSpine
-                sessions={filtered}
-                starredKeys={starredKeys}
-                onJump={(index) =>
-                  sessionVirtualizer.scrollToIndex(index, { align: "start" })
-                }
-              />
-            ) : null}
+                );
+              })}
+            </nav>
+            <SessionSpine
+              sessions={filtered}
+              starredKeys={starredKeys}
+              onJump={(index) =>
+                sessionVirtualizer.scrollToIndex(index, { align: "start" })
+              }
+            />
             <label className="search-field">
               <Search size={13} aria-hidden="true" />
               <input
@@ -2090,7 +1862,7 @@ export default function App() {
                               >
                                 <SourceIcon
                                   source={trajectory.source}
-                                  size={12}
+                                  size={11}
                                 />
                                 <span className="visually-hidden">
                                   {rowSourceInfo.label}
@@ -2170,7 +1942,7 @@ export default function App() {
           </div>
           <PaneResizeHandle
             label="Resize sessions pane"
-            value={paneWidths.sessions}
+            value={sessionPaneWidth}
             minimum={SESSION_PANE_MIN_WIDTH}
             maximum={sessionPaneMaximum}
             defaultValue={
@@ -2200,15 +1972,6 @@ export default function App() {
               <div className="content-main">
                 <header className="content-heading">
                   <div className="mobile-navigation">
-                    {!sourcesVisible ? (
-                      <button
-                        className="icon-button"
-                        aria-label="Show sources"
-                        onClick={() => setSourcesVisible(true)}
-                      >
-                        <ChevronRight size={15} />
-                      </button>
-                    ) : null}
                     {!sessionsVisible ? (
                       <button
                         className="icon-button"
