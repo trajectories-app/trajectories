@@ -225,7 +225,7 @@ test("search uses backend results without replacing the saved selection", async 
     assert.equal(
       dom.window.document.querySelector<HTMLElement>(".session-virtual-item")
         ?.style.height,
-      "55px",
+      "53px",
     );
     const allSessions = testing.screen.getByRole("button", { name: /^All/ });
     assert.equal(

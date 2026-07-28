@@ -896,7 +896,7 @@ button:disabled {
   overflow: hidden;
   flex-direction: column;
   gap: 3px;
-  padding: 9px 10px 8px;
+  padding: 9px 10px 6px;
   border: 0;
   border-radius: var(--card-radius);
   color: var(--soft);
@@ -1137,6 +1137,9 @@ button:disabled {
 
 .content-main {
   --trajectory-inline-gutter: clamp(18px, 4vw, 52px);
+  /* Mirrors the renderer's --trj-content-max-width so the header sits on
+     the same reading column as the transcript below it. */
+  --trajectory-column-width: 600px;
   position: relative;
   display: grid;
   min-width: 0;
@@ -1153,7 +1156,11 @@ button:disabled {
   min-height: 66px;
   align-items: center;
   gap: 12px;
-  padding: 9px var(--trajectory-inline-gutter);
+  padding: 9px
+    max(
+      var(--trajectory-inline-gutter),
+      calc((100% - var(--trajectory-column-width)) / 2)
+    );
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--content) 92%, transparent);
   backdrop-filter: blur(18px);
