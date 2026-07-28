@@ -222,6 +222,11 @@ test("search uses backend results without replacing the saved selection", async 
   try {
     await testing.screen.findByRole("heading", { name: first.title });
     assert.equal(loaded[0], first.id);
+    assert.equal(
+      dom.window.document.querySelector<HTMLElement>(".session-virtual-item")
+        ?.style.height,
+      "55px",
+    );
     const allSessions = testing.screen.getByRole("button", { name: /^All/ });
     assert.equal(
       dom.window.document.querySelector(".source-select"),
@@ -229,8 +234,21 @@ test("search uses backend results without replacing the saved selection", async 
     );
     testing.fireEvent.click(allSessions);
     await testing.screen.findByRole("heading", { name: "All" });
-    assert.ok(
-      testing.screen.getByRole("button", { name: /^First trajectory/ }),
+    const allClaudeRow = testing.screen.getByRole("button", {
+      name: /^First trajectory/,
+    });
+    const allClaudeIcon = allClaudeRow.querySelector<HTMLElement>(
+      '.session-row-source-icon[data-source="claude-code"]',
+    );
+    assert.ok(allClaudeIcon);
+    assert.ok(allClaudeIcon.querySelector("svg"));
+    assert.equal(
+      allClaudeIcon.style.getPropertyValue("--source-accent"),
+      "#d98b62",
+    );
+    assert.doesNotMatch(
+      allClaudeRow.querySelector(".session-row-facts")?.textContent ?? "",
+      /Claude Code/,
     );
     assert.ok(
       testing.screen.getByRole("button", { name: /^Codex trajectory/ }),

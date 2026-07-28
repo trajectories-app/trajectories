@@ -140,6 +140,12 @@ button:disabled {
   background: color-mix(in srgb, var(--source-accent) 16%, transparent);
 }
 
+.app-shell.theme-light
+  .session-row:not(.selected)
+  .session-row-source-icon {
+  color: color-mix(in srgb, var(--source-accent) 60%, #24352c);
+}
+
 /* Glass & depth: on macOS the window config places an NSVisualEffectView
    (sidebar material) behind the webview, and the chrome plane thins to a
    tint over it. The reading plane and the session list stay opaque paper —
@@ -824,6 +830,7 @@ button:disabled {
 .session-row {
   display: flex;
   width: 100%;
+  height: 100%;
   max-width: 100%;
   min-width: 0;
   overflow: hidden;
@@ -873,38 +880,59 @@ button:disabled {
   min-width: 0;
   align-items: baseline;
   gap: 8px;
-  color: var(--subtle);
+  color: color-mix(in srgb, var(--subtle) 76%, transparent);
   font-size: var(--meta-line-font-size);
 }
 
 .session-row.selected .session-row-meta {
-  color: color-mix(in srgb, var(--selection-strong-fg) 68%, transparent);
+  color: color-mix(in srgb, var(--selection-strong-fg) 52%, transparent);
+}
+
+.session-row-source-icon {
+  display: grid;
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  align-self: center;
+  color: var(--source-accent);
+  place-items: center;
+  transform: translateY(0.5px);
+}
+
+.session-row.selected .session-row-source-icon {
+  color: inherit;
+}
+
+.session-row-source-icon + .session-row-facts {
+  margin-left: -1px;
 }
 
 .session-row-facts {
-  display: flex;
+  display: block;
   min-width: 0;
   flex: 1;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.session-row-facts .dot-separated-item {
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.session-row-facts .dot-separated-item {
+  display: inline;
+  white-space: nowrap;
+}
+
+.session-row-facts
+  .dot-separated-item
+  + .dot-separated-item::before {
+  margin-right: 4px;
+  margin-left: 4px;
+}
+
 .session-row-meta time {
   flex: 0 0 auto;
   margin-left: auto;
-  color: var(--subtle);
+  color: inherit;
   font-variant-numeric: tabular-nums;
-}
-
-.session-row.selected .session-row-meta time {
-  color: color-mix(in srgb, var(--selection-strong-fg) 68%, transparent);
 }
 
 .dot-separated-item {
@@ -1048,6 +1076,7 @@ button:disabled {
 }
 
 .content-main {
+  --trajectory-inline-gutter: clamp(18px, 4vw, 52px);
   position: relative;
   display: grid;
   min-width: 0;
@@ -1064,7 +1093,7 @@ button:disabled {
   min-height: 66px;
   align-items: center;
   gap: 12px;
-  padding: 9px 17px;
+  padding: 9px var(--trajectory-inline-gutter);
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--content) 92%, transparent);
   backdrop-filter: blur(18px);
@@ -1110,11 +1139,13 @@ button:disabled {
 .content-stats {
   display: flex;
   min-width: 0;
-  flex-wrap: wrap;
+  overflow: hidden;
+  flex-wrap: nowrap;
   margin: 3px 0 0;
   color: var(--muted);
   font-size: var(--meta-line-font-size);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .content-stats .dot-separated-item {
@@ -1225,7 +1256,7 @@ button:disabled {
 .trajectory-scroll {
   min-height: 0;
   overflow-y: auto;
-  padding: 26px clamp(18px, 4vw, 52px) 80px;
+  padding: 26px var(--trajectory-inline-gutter) 80px;
   overscroll-behavior: contain;
 }
 

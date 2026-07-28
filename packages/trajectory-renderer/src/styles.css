@@ -36,7 +36,7 @@
   --trj-font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
   --trj-control-radius: 7px;
   --trj-card-radius: 8px;
-  --trj-content-max-width: 780px;
+  --trj-content-max-width: 600px;
   --trj-body-font-size: 14px;
   --trj-small-font-size: 12px;
   --trj-label-font-size: 10px;
@@ -50,15 +50,6 @@
   color: var(--trj-text);
   font-size: var(--trj-body-font-size);
   line-height: 1.55;
-}
-
-.trj-renderer > :not(.trj-turnbar):not(.trj-timeline),
-.trj-timeline:not(.is-virtualized)
-  > :not(.trj-message.role-user),
-.trj-virtual-item > :not(.trj-message.role-user) {
-  width: min(var(--trj-content-max-width), 100%);
-  margin-right: auto;
-  margin-left: auto;
 }
 
 .trj-overview {
@@ -823,4 +814,15 @@ details[open] > summary .trj-chevron {
   .trj-chevron {
     transition: none;
   }
+}
+
+/* Keep every trajectory record in one centered reading column. This comes
+   after record-specific sizing so user messages cannot restore full width;
+   the prompt turnbar remains intentionally full-width. */
+.trj-renderer > :not(.trj-turnbar):not(.trj-timeline),
+.trj-timeline:not(.is-virtualized) > *,
+.trj-renderer .trj-virtual-item > * {
+  width: min(var(--trj-content-max-width), 100%);
+  margin-right: auto;
+  margin-left: auto;
 }

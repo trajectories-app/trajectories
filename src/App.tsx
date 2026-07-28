@@ -89,6 +89,7 @@ const COMPACT_LAYOUT_BREAKPOINT = 980;
 const CONTENT_PANE_MIN_WIDTH = 380;
 const COMPACT_CONTENT_PANE_MIN_WIDTH = 340;
 const PANE_RESIZE_STEP = 12;
+const SESSION_ROW_HEIGHT = 55;
 const ALL_SOURCE = {
   id: "all",
   label: "All",
@@ -742,7 +743,7 @@ export default function App() {
   const sessionVirtualizer = useVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: filtered.length,
     enabled: sessionsVisible,
-    estimateSize: () => 55,
+    estimateSize: () => SESSION_ROW_HEIGHT,
     getItemKey: sessionItemKey,
     getScrollElement: getSessionScrollElement,
     overscan: 8,
@@ -2037,16 +2038,17 @@ export default function App() {
                     );
                     const model = cleanModelName(trajectory.model);
                     const project = projectName(trajectory);
+                    const rowSourceInfo = sourceDefinition(trajectory.source);
                     return (
                       <div
                         key={virtualRow.key}
-                        ref={sessionVirtualizer.measureElement}
                         className="session-virtual-item"
                         data-index={virtualRow.index}
                         role="listitem"
                         aria-posinset={virtualRow.index + 1}
                         aria-setsize={filtered.length}
                         style={{
+                          height: virtualRow.size,
                           transform: `translateY(${virtualRow.start}px)`,
                         }}
                       >
@@ -2065,11 +2067,31 @@ export default function App() {
                             {trajectoryTitle(trajectory)}
                           </span>
                           <span className="session-row-meta">
+                            {showingAll ? (
+                              <span
+                                className="session-row-source-icon"
+                                data-source={trajectory.source}
+                                title={rowSourceInfo.label}
+                                style={
+                                  {
+                                    "--source-accent": rowSourceInfo.accent,
+                                  } as CSSProperties
+                                }
+                              >
+                                <SourceIcon
+                                  source={trajectory.source}
+                                  size={12}
+                                />
+                                <span className="visually-hidden">
+                                  {rowSourceInfo.label}
+                                </span>
+                              </span>
+                            ) : null}
                             <span className="session-row-facts">
                               <DotSeparated>
                                 {[
-                                  showingAggregate
-                                    ? sourceDefinition(trajectory.source).label
+                                  showingStarred
+                                    ? rowSourceInfo.label
                                     : null,
                                   project,
                                   model,
