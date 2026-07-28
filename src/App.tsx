@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   useCallback,
@@ -103,6 +104,11 @@ const STARRED_SOURCE = {
   accent: "#d6b85f",
 } as const;
 const RUNNING_IN_TAURI = "__TAURI_INTERNALS__" in window;
+// The chrome plane turns to real macOS vibrancy (an NSVisualEffectView the
+// window config puts behind the webview); everywhere else the solid
+// surfaces stand in, so the browser dev server and tests are unaffected.
+const MACOS_VIBRANCY =
+  RUNNING_IN_TAURI && /mac/i.test(navigator.platform ?? "");
 // The first launch normalizes a small recent slice per source before the
 // full pass so the library is browsable within seconds instead of after a
 // complete index of every local store.
@@ -1013,6 +1019,17 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
+    if (!RUNNING_IN_TAURI) return;
+    // Vibrancy materials follow the window appearance, not the CSS theme;
+    // keep them in step so the glass stays dark while the app is dark.
+    void getCurrentWindow()
+      .setTheme(theme)
+      .catch(() => {
+        // Older runtimes without set_theme keep the system appearance.
+      });
+  }, [theme]);
+
+  useEffect(() => {
     try {
       window.localStorage.setItem(
         SOURCE_PANE_WIDTH_KEY,
@@ -1461,6 +1478,7 @@ export default function App() {
   const appClass = [
     "app-shell",
     `theme-${theme}`,
+    MACOS_VIBRANCY ? "vibrancy" : "",
     sourcesVisible ? "" : "sources-collapsed",
     sessionsVisible ? "" : "sessions-collapsed",
     resizingPane ? "is-resizing-panes" : "",

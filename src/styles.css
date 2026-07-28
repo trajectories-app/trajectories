@@ -140,6 +140,45 @@ button:disabled {
   background: color-mix(in srgb, var(--source-accent) 16%, transparent);
 }
 
+/* Glass & depth: on macOS the window config places an NSVisualEffectView
+   (sidebar material) behind the webview, and the chrome plane thins to a
+   tint over it. The reading plane and the session list stay opaque paper —
+   glass is for furniture only. */
+:root:has(.app-shell.vibrancy) {
+  background: transparent;
+}
+
+.app-shell.vibrancy {
+  background: transparent;
+}
+
+.app-shell.vibrancy .titlebar {
+  background: color-mix(in srgb, var(--chrome) 55%, transparent);
+}
+
+.app-shell.vibrancy .source-sidebar {
+  background: color-mix(in srgb, var(--chrome) 42%, transparent);
+}
+
+/* System "Reduce transparency" makes the effect view opaque; match it. */
+@media (prefers-reduced-transparency: reduce) {
+  :root:has(.app-shell.vibrancy) {
+    background: var(--app-fallback-background);
+  }
+
+  .app-shell.vibrancy {
+    background: var(--content);
+  }
+
+  .app-shell.vibrancy .titlebar {
+    background: var(--titlebar);
+  }
+
+  .app-shell.vibrancy .source-sidebar {
+    background: var(--sidebar);
+  }
+}
+
 .titlebar {
   position: relative;
   z-index: 10;
