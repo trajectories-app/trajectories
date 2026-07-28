@@ -83,6 +83,56 @@ const CONTENT_PANE_MIN_WIDTH = 380;
 const COMPACT_CONTENT_PANE_MIN_WIDTH = 340;
 const PANE_RESIZE_STEP = 12;
 const SESSION_ROW_HEIGHT = 53;
+const DAY_HEADER_HEIGHT = 31;
+// Diary grouping: a separator per day for the last week, then one per month.
+const DAY_GROUP_WINDOW_DAYS = 7;
+
+type SessionListRow =
+  | { kind: "header"; id: string; label: string; count: number }
+  | { kind: "session"; trajectory: TrajectorySummary; filteredIndex: number };
+
+function diaryGroupFor(updatedAt: string | undefined): {
+  id: string;
+  label: string;
+} {
+  const stamp = updatedAt ? new Date(updatedAt) : undefined;
+  if (!stamp || Number.isNaN(stamp.valueOf())) {
+    return { id: "undated", label: "Undated" };
+  }
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const day = new Date(stamp.getFullYear(), stamp.getMonth(), stamp.getDate());
+  const daysAgo = Math.round(
+    (today.valueOf() - day.valueOf()) / 86_400_000,
+  );
+  if (daysAgo <= 1) {
+    // Future-dated records (clock skew) read as today rather than a
+    // group of their own.
+    return {
+      id: `d:${(daysAgo <= 0 ? today : day).valueOf()}`,
+      label: daysAgo <= 0 ? "Today" : "Yesterday",
+    };
+  }
+  if (daysAgo < DAY_GROUP_WINDOW_DAYS) {
+    return {
+      id: `d:${day.valueOf()}`,
+      label: new Intl.DateTimeFormat(undefined, {
+        weekday: "long",
+        month: "short",
+        day: "numeric",
+      }).format(day),
+    };
+  }
+  return {
+    id: `m:${day.getFullYear()}-${day.getMonth()}`,
+    label: new Intl.DateTimeFormat(undefined, {
+      month: "long",
+      ...(day.getFullYear() !== now.getFullYear()
+        ? { year: "numeric" as const }
+        : {}),
+    }).format(day),
+  };
+}
 const ALL_SOURCE = {
   id: "all",
   label: "All",
@@ -667,19 +717,62 @@ export default function App() {
     ? library?.sources[selectedSummary.source]
     : undefined;
   const sessionListRef = useRef<HTMLDivElement>(null);
+  // The diary list: sessions interleaved with their date separators, and
+  // pinned starred sessions opening the list under their own header. The
+  // virtualizer sees one flat run of header and session rows.
+  const { listRows, sessionRowIndexes } = useMemo(() => {
+    const rows: SessionListRow[] = [];
+    const rowIndexes: number[] = [];
+    let openGroupId: string | undefined;
+    let openHeader: Extract<SessionListRow, { kind: "header" }> | undefined;
+    filtered.forEach((trajectory, filteredIndex) => {
+      const pinned =
+        !showingStarred && starredKeys.has(trajectoryRefKey(trajectory));
+      const group = pinned
+        ? { id: "starred", label: "Starred" }
+        : diaryGroupFor(trajectory.updatedAt);
+      if (group.id !== openGroupId) {
+        openGroupId = group.id;
+        openHeader = {
+          kind: "header",
+          id: group.id,
+          label: group.label,
+          count: 0,
+        };
+        rows.push(openHeader);
+      }
+      if (openHeader) openHeader.count += 1;
+      rowIndexes[filteredIndex] = rows.length;
+      rows.push({ kind: "session", trajectory, filteredIndex });
+    });
+    return { listRows: rows, sessionRowIndexes: rowIndexes };
+  }, [filtered, showingStarred, starredKeys]);
+  // Jump targets land with their date separator visible above them.
+  const rowIndexWithHeader = (filteredIndex: number) => {
+    const rowIndex = sessionRowIndexes[filteredIndex] ?? 0;
+    return listRows[rowIndex - 1]?.kind === "header" ? rowIndex - 1 : rowIndex;
+  };
   const sessionItemKey = useCallback(
-    (index: number) =>
-      `${viewKey}:${filtered[index] ? trajectoryRefKey(filtered[index]) : index}`,
-    [filtered, viewKey],
+    (index: number) => {
+      const row = listRows[index];
+      if (!row) return `${viewKey}:${index}`;
+      return row.kind === "header"
+        ? `${viewKey}:header:${row.id}`
+        : `${viewKey}:${trajectoryRefKey(row.trajectory)}`;
+    },
+    [listRows, viewKey],
   );
   const getSessionScrollElement = useCallback(
     () => sessionListRef.current,
     [],
   );
   const sessionVirtualizer = useVirtualizer<HTMLDivElement, HTMLDivElement>({
-    count: filtered.length,
+    count: listRows.length,
     enabled: sessionsVisible,
-    estimateSize: () => SESSION_ROW_HEIGHT,
+    estimateSize: (index) =>
+      listRows[index]?.kind === "header"
+        ? DAY_HEADER_HEIGHT
+        : SESSION_ROW_HEIGHT,
     getItemKey: sessionItemKey,
     getScrollElement: getSessionScrollElement,
     overscan: 8,
@@ -1034,10 +1127,11 @@ export default function App() {
       );
       if (toggledIndex < 0) return;
 
+      const toggledRowIndex = sessionRowIndexes[toggledIndex] ?? 0;
       const scrollElement = sessionListRef.current;
       const toggledItem =
         scrollElement?.querySelector<HTMLElement>(
-          `.session-virtual-item[data-index="${toggledIndex}"]`,
+          `.session-virtual-item[data-index="${toggledRowIndex}"]`,
         ) ?? null;
       if (scrollElement && toggledItem) {
         const viewport = scrollElement.getBoundingClientRect();
@@ -1045,7 +1139,7 @@ export default function App() {
         if (item.top >= viewport.top && item.bottom <= viewport.bottom) return;
       }
 
-      sessionVirtualizer.scrollToIndex(toggledIndex, {
+      sessionVirtualizer.scrollToIndex(toggledRowIndex, {
         align: "auto",
         behavior: pendingToggle.behavior,
       });
@@ -1061,7 +1155,9 @@ export default function App() {
         trajectoryRefKey(trajectory) === trajectoryRefKey(selectedSummary),
     );
     if (selectedIndex >= 0) {
-      sessionVirtualizer.scrollToIndex(selectedIndex, { align: "start" });
+      sessionVirtualizer.scrollToIndex(rowIndexWithHeader(selectedIndex), {
+        align: "start",
+      });
     } else {
       sessionListRef.current?.scrollTo({ top: 0 });
     }
@@ -1161,7 +1257,9 @@ export default function App() {
     const nextIndex = clamp(index + direction, 0, filtered.length - 1);
     const nextTrajectory = filtered[nextIndex];
     if (!nextTrajectory || nextIndex === index) return;
-    sessionVirtualizer.scrollToIndex(nextIndex, { align: "auto" });
+    sessionVirtualizer.scrollToIndex(sessionRowIndexes[nextIndex] ?? 0, {
+      align: "auto",
+    });
     selectTrajectory(nextTrajectory);
     if (!focusSessionRow(nextIndex)) {
       window.requestAnimationFrame(() => focusSessionRow(nextIndex));
@@ -1672,7 +1770,9 @@ export default function App() {
               sessions={filtered}
               starredKeys={starredKeys}
               onJump={(index) =>
-                sessionVirtualizer.scrollToIndex(index, { align: "start" })
+                sessionVirtualizer.scrollToIndex(rowIndexWithHeader(index), {
+                  align: "start",
+                })
               }
             />
             <label className="search-field">
@@ -1808,8 +1908,33 @@ export default function App() {
                   style={{ height: sessionVirtualizer.getTotalSize() }}
                 >
                   {sessionVirtualizer.getVirtualItems().map((virtualRow) => {
-                    const trajectory = filtered[virtualRow.index];
-                    if (!trajectory) return null;
+                    const row = listRows[virtualRow.index];
+                    if (!row) return null;
+                    if (row.kind === "header") {
+                      return (
+                        <div
+                          key={virtualRow.key}
+                          className="session-virtual-item"
+                          data-index={virtualRow.index}
+                          role="presentation"
+                          style={{
+                            height: virtualRow.size,
+                            transform: `translateY(${virtualRow.start}px)`,
+                          }}
+                        >
+                          <div className="session-day-header">
+                            <span>{row.label}</span>
+                            <span
+                              className="session-day-count"
+                              aria-hidden="true"
+                            >
+                              {row.count.toLocaleString()}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    }
+                    const trajectory = row.trajectory;
                     const active =
                       selectedSummary !== undefined &&
                       trajectoryRefKey(trajectory) ===
@@ -1827,7 +1952,7 @@ export default function App() {
                         className="session-virtual-item"
                         data-index={virtualRow.index}
                         role="listitem"
-                        aria-posinset={virtualRow.index + 1}
+                        aria-posinset={row.filteredIndex + 1}
                         aria-setsize={filtered.length}
                         style={{
                           height: virtualRow.size,
@@ -1838,11 +1963,11 @@ export default function App() {
                           className={`session-row ${
                             trajectory.syncError ? "has-sync-error" : ""
                           } ${active ? "selected" : ""}`}
-                          data-session-index={virtualRow.index}
+                          data-session-index={row.filteredIndex}
                           aria-current={active ? "true" : undefined}
                           onClick={() => selectTrajectory(trajectory)}
                           onKeyDown={(event) =>
-                            handleSessionRowKeyDown(event, virtualRow.index)
+                            handleSessionRowKeyDown(event, row.filteredIndex)
                           }
                         >
                           <span className="session-row-title">

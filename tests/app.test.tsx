@@ -222,9 +222,23 @@ test("search uses backend results without replacing the saved selection", async 
   try {
     await testing.screen.findByRole("heading", { name: first.title });
     assert.equal(loaded[0], first.id);
+    // The list opens with a diary date separator, then fixed-height rows.
+    const firstVirtualItem = dom.window.document.querySelector<HTMLElement>(
+      ".session-virtual-item",
+    );
+    assert.equal(firstVirtualItem?.style.height, "31px");
+    const firstDayHeader =
+      firstVirtualItem?.querySelector(".session-day-header");
+    assert.ok(firstDayHeader?.textContent);
+    // Both visible fixtures share one day, so the opening group holds both.
     assert.equal(
-      dom.window.document.querySelector<HTMLElement>(".session-virtual-item")
-        ?.style.height,
+      firstDayHeader?.querySelector(".session-day-count")?.textContent,
+      "2",
+    );
+    assert.equal(
+      dom.window.document
+        .querySelector<HTMLElement>(".session-row")
+        ?.closest<HTMLElement>(".session-virtual-item")?.style.height,
       "53px",
     );
     assert.equal(

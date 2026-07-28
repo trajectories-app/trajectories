@@ -767,6 +767,27 @@ button:disabled {
   padding-bottom: 1px;
 }
 
+/* Diary separators: a quiet date line opens each run of sessions —
+   per-day for the last week, per-month beyond, Starred pinned on top. */
+.session-day-header {
+  display: flex;
+  height: 100%;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px 5px;
+  color: var(--muted);
+  font-size: var(--meta-line-font-size);
+  font-weight: 650;
+}
+
+.session-day-count {
+  color: var(--subtle);
+  font-size: var(--caption-font-size);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Session rows: one-line title, then one aligned metadata line — facts on
    the left, timestamp on the right. */
 .session-row {
