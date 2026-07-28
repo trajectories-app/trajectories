@@ -160,6 +160,7 @@ button:disabled {
   right: 0;
   bottom: -1px;
   left: 0;
+  pointer-events: none;
   overflow: hidden;
   height: 2px;
 }

@@ -1514,7 +1514,7 @@ export default function App() {
           </button>
         </div>
         <div className="titlebar-center" data-tauri-drag-region />
-        <div className="titlebar-right">
+        <div className="titlebar-right" data-tauri-drag-region>
           <button
             className={`icon-button ${inspectorOpen ? "toggled" : ""}`}
             aria-label={inspectorOpen ? "Hide the Inspector" : "Show the Inspector"}

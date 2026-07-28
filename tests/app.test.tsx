@@ -250,6 +250,19 @@ test("search uses backend results without replacing the saved selection", async 
       titlebarButtons.slice(0, 3).map((button) => button.getAttribute("aria-label")),
       ["Open Trajectories welcome", "Hide sources", "Hide sessions"],
     );
+    const titlebar = dom.window.document.querySelector(".titlebar");
+    assert.ok(titlebar?.hasAttribute("data-tauri-drag-region"));
+    for (const region of [".titlebar-left", ".titlebar-center", ".titlebar-right"]) {
+      assert.ok(
+        titlebar?.querySelector(region)?.hasAttribute("data-tauri-drag-region"),
+        `${region} should be a window drag region`,
+      );
+    }
+    assert.equal(
+      titlebar?.querySelector("button[data-tauri-drag-region]"),
+      null,
+      "titlebar controls should remain interactive",
+    );
     testing.fireEvent.click(titlebarButtons[0]);
     await testing.screen.findByRole("heading", {
       name: "Welcome to Trajectories",
