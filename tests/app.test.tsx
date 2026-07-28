@@ -489,6 +489,39 @@ test("search uses backend results without replacing the saved selection", async 
     assert.equal(dom.window.document.activeElement, firstTrajectoryButton);
     assert.ok(listScrolls.length > 0);
 
+    // Bare Up/Down anywhere step the session selection, mirroring the way
+    // bare Left/Right step through a transcript's messages.
+    listScrolls.length = 0;
+    assert.equal(
+      testing.fireEvent.keyDown(dom.window.document.body, {
+        key: "ArrowDown",
+      }),
+      false,
+    );
+    await testing.screen.findByRole("heading", { name: "Empty session" });
+    assert.ok(listScrolls.length > 0);
+    assert.equal(
+      testing.fireEvent.keyDown(dom.window.document.body, { key: "ArrowUp" }),
+      false,
+    );
+    await testing.screen.findByRole("heading", { name: first.title });
+    // Modified strokes and keystrokes bound for a control stay untouched.
+    assert.equal(
+      testing.fireEvent.keyDown(dom.window.document.body, {
+        key: "ArrowDown",
+        metaKey: true,
+      }),
+      true,
+    );
+    assert.equal(
+      testing.fireEvent.keyDown(
+        testing.screen.getByRole("searchbox", { name: "Search sessions" }),
+        { key: "ArrowDown" },
+      ),
+      true,
+    );
+    await testing.screen.findByRole("heading", { name: first.title });
+
     listScrolls.length = 0;
     testing.fireEvent.click(
       testing.screen.getByRole("button", { name: "Star Empty session" }),
@@ -723,6 +756,33 @@ test("search uses backend results without replacing the saved selection", async 
         testing.screen.queryByRole("textbox", {
           name: "Search sessions and actions",
         }),
+        null,
+      ),
+    );
+
+    // "Back to top" stays out of the accessibility tree until the list is
+    // scrolled a few hundred pixels deep, then scrolls the list home.
+    const sessionList = dom.window.document.querySelector<HTMLElement>(
+      ".session-list",
+    );
+    assert.ok(sessionList);
+    assert.equal(
+      testing.screen.queryByRole("button", { name: "Back to top" }),
+      null,
+    );
+    sessionList.scrollTop = 400;
+    testing.fireEvent.scroll(sessionList);
+    const backToTop = await testing.screen.findByRole("button", {
+      name: "Back to top",
+    });
+    listScrolls.length = 0;
+    testing.fireEvent.click(backToTop);
+    assert.equal(listScrolls.at(-1)?.top, 0);
+    sessionList.scrollTop = 0;
+    testing.fireEvent.scroll(sessionList);
+    await testing.waitFor(() =>
+      assert.equal(
+        testing.screen.queryByRole("button", { name: "Back to top" }),
         null,
       ),
     );

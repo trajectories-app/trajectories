@@ -1,4 +1,5 @@
 import {
+  ArrowUp,
   Check,
   ChevronLeft,
   Copy,
@@ -86,6 +87,28 @@ const SESSION_ROW_HEIGHT = 53;
 const DAY_HEADER_HEIGHT = 31;
 // Diary grouping: a separator per day for the last week, then one per month.
 const DAY_GROUP_WINDOW_DAYS = 7;
+// The floating "Back to top" pill stays out of the way until the reader is
+// genuinely deep in the session list.
+const SESSION_LIST_TOP_THRESHOLD = 320;
+// Bare arrow keys act as app shortcuts only while the keystroke isn't
+// already meaningful to the focused control (the renderer applies the same
+// exemptions to its Left/Right turn stepping).
+const ARROW_SHORTCUT_EXEMPT_TARGETS = [
+  "a[href]",
+  "button",
+  "input",
+  "select",
+  "summary",
+  "textarea",
+  "[contenteditable='true']",
+  "[role='combobox']",
+  "[role='menuitem']",
+  "[role='option']",
+  "[role='separator']",
+  "[role='slider']",
+  "[role='tab']",
+  "[role='textbox']",
+].join(",");
 
 type SessionListRow =
   | { kind: "header"; id: string; label: string; count: number }
@@ -440,6 +463,7 @@ export default function App() {
     { key: string; behavior: ScrollBehavior } | undefined
   >(undefined);
   const sessionSearchRef = useRef<HTMLInputElement>(null);
+  const [listScrolledDown, setListScrolledDown] = useState(false);
 
   useEffect(() => {
     const syncStarredState = (event: StorageEvent) => {
@@ -777,6 +801,26 @@ export default function App() {
     getScrollElement: getSessionScrollElement,
     overscan: 8,
   });
+
+  useEffect(() => {
+    const list = sessionListRef.current;
+    if (!list) return;
+    const measure = () => {
+      setListScrolledDown(list.scrollTop > SESSION_LIST_TOP_THRESHOLD);
+    };
+    measure();
+    list.addEventListener("scroll", measure, { passive: true });
+    return () => list.removeEventListener("scroll", measure);
+  }, []);
+
+  const scrollSessionListToTop = () => {
+    sessionListRef.current?.scrollTo({
+      top: 0,
+      behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth",
+    });
+  };
 
   useEffect(() => {
     if (!normalizedText) {
@@ -1188,24 +1232,27 @@ export default function App() {
     setSessionsVisible(true);
   };
 
-  const selectTrajectory = (trajectory: TrajectorySummary) => {
-    if (
-      !selectedSummary ||
-      trajectoryRefKey(trajectory) !== trajectoryRefKey(selectedSummary)
-    ) {
-      skipNextSessionAutoScroll.current = true;
-    }
-    if (showingAll) {
-      setSelectedAllKey(trajectoryRefKey(trajectory));
-    } else if (showingStarred) {
-      setSelectedStarredKey(trajectoryRefKey(trajectory));
-    } else {
-      setSelectedIds((current) => ({
-        ...current,
-        [trajectory.source]: trajectory.id,
-      }));
-    }
-  };
+  const selectTrajectory = useCallback(
+    (trajectory: TrajectorySummary) => {
+      if (
+        !selectedSummary ||
+        trajectoryRefKey(trajectory) !== trajectoryRefKey(selectedSummary)
+      ) {
+        skipNextSessionAutoScroll.current = true;
+      }
+      if (showingAll) {
+        setSelectedAllKey(trajectoryRefKey(trajectory));
+      } else if (showingStarred) {
+        setSelectedStarredKey(trajectoryRefKey(trajectory));
+      } else {
+        setSelectedIds((current) => ({
+          ...current,
+          [trajectory.source]: trajectory.id,
+        }));
+      }
+    },
+    [selectedSummary, showingAll, showingStarred],
+  );
 
   const toggleStarred = (trajectory: TrajectorySummary) => {
     const key = trajectoryRefKey(trajectory);
@@ -1265,6 +1312,62 @@ export default function App() {
       window.requestAnimationFrame(() => focusSessionRow(nextIndex));
     }
   };
+
+  // The way bare Left/Right step through a transcript's messages, bare
+  // Up/Down step the selection through the session list from anywhere —
+  // no need to put focus on a row first.
+  useEffect(() => {
+    const step = (event: KeyboardEvent) => {
+      if (
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        (event.key !== "ArrowUp" && event.key !== "ArrowDown") ||
+        event.defaultPrevented ||
+        welcomeVisible ||
+        paletteOpen ||
+        filtered.length === 0 ||
+        !selectedSummary
+      ) {
+        return;
+      }
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest(ARROW_SHORTCUT_EXEMPT_TARGETS)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      const currentIndex = filtered.findIndex(
+        (trajectory) =>
+          trajectoryRefKey(trajectory) === trajectoryRefKey(selectedSummary),
+      );
+      const direction = event.key === "ArrowUp" ? -1 : 1;
+      const nextIndex = clamp(
+        currentIndex + direction,
+        0,
+        filtered.length - 1,
+      );
+      const nextTrajectory = filtered[nextIndex];
+      if (!nextTrajectory || nextIndex === currentIndex) return;
+      sessionVirtualizer.scrollToIndex(sessionRowIndexes[nextIndex] ?? 0, {
+        align: "auto",
+      });
+      selectTrajectory(nextTrajectory);
+    };
+    window.addEventListener("keydown", step);
+    return () => window.removeEventListener("keydown", step);
+  }, [
+    filtered,
+    paletteOpen,
+    selectTrajectory,
+    selectedSummary,
+    sessionRowIndexes,
+    sessionVirtualizer,
+    welcomeVisible,
+  ]);
 
   const copyTrajectory = async () => {
     if (!selectedTrajectory) return;
@@ -2065,6 +2168,21 @@ export default function App() {
               </div>
             )}
           </div>
+          <button
+            type="button"
+            className={`list-top-button${listScrolledDown ? " is-visible" : ""}`}
+            aria-hidden={!listScrolledDown}
+            tabIndex={listScrolledDown ? 0 : -1}
+            onClick={(event) => {
+              // The pill dismisses itself once the list is back at the
+              // top; parking focus on it would strand keyboard users.
+              event.currentTarget.blur();
+              scrollSessionListToTop();
+            }}
+          >
+            <ArrowUp size={12} aria-hidden="true" />
+            Back to top
+          </button>
           <PaneResizeHandle
             label="Resize sessions pane"
             value={sessionPaneWidth}
