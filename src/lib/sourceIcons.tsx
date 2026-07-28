@@ -18,7 +18,7 @@ import { PiAgentIcon } from "./icons/PiAgentIcon";
  * Meteor supplies the agent/provider marks it has: Claude Code, OpenAI for
  * Codex, and a crab for OpenClaw. Pi uses an outline adaptation of its
  * official mark; the remaining sources use semantic Lucide marks. Every icon
- * shares the same 24px grid, round caps, and 2px stroke.
+ * shares the same 24px grid, round caps, and 1.8px stroke.
  */
 interface OutlineIconProps extends SVGProps<SVGSVGElement> {
   size?: string | number;
@@ -54,7 +54,7 @@ export function SourceIcon({
   return (
     <Icon
       size={size}
-      strokeWidth={2}
+      strokeWidth={1.8}
       aria-hidden="true"
       focusable="false"
     />

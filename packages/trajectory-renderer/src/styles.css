@@ -263,9 +263,17 @@
 }
 
 .trj-activity {
-  border: 1px solid var(--trj-activity-line);
+  border: 1px solid transparent;
   border-radius: var(--trj-card-radius);
   color: var(--trj-soft);
+  background: transparent;
+  transition:
+    border-color var(--trj-motion-fast) ease,
+    background var(--trj-motion-fast) ease;
+}
+
+.trj-activity:has(> summary:hover) {
+  border-color: var(--trj-activity-line);
   background: var(--trj-activity-surface);
 }
 
@@ -385,7 +393,11 @@ details[open] > summary .trj-chevron {
 }
 
 .trj-cluster[open] > summary {
-  border-bottom: 1px solid var(--trj-activity-line);
+  border-bottom: 1px solid transparent;
+}
+
+.trj-cluster[open]:has(> summary:hover) > summary {
+  border-bottom-color: var(--trj-activity-line);
 }
 
 .trj-cluster-body {
