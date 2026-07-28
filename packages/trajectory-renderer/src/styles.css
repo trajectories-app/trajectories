@@ -818,8 +818,8 @@ details[open] > summary .trj-chevron {
 
 /* Keep every trajectory record in one centered reading column. This comes
    after record-specific sizing so user messages cannot restore full width;
-   the prompt turnbar remains intentionally full-width. */
-.trj-renderer > :not(.trj-turnbar):not(.trj-timeline),
+   the prompt turnbar shares the column so the pane reads as one measure. */
+.trj-renderer > :not(.trj-timeline),
 .trj-timeline:not(.is-virtualized) > *,
 .trj-renderer .trj-virtual-item > * {
   width: min(var(--trj-content-max-width), 100%);

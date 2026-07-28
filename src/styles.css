@@ -723,6 +723,66 @@ button:disabled {
   margin: 0 2px 13px;
 }
 
+/* The almanac: one bar per day, anchored on the most recent active day.
+   It is the list's map — one quiet row, never more. */
+.session-spine {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 2px;
+  height: 24px;
+  margin: 0 2px 11px;
+  touch-action: none;
+}
+
+.spine-day {
+  display: flex;
+  min-width: 0;
+  max-width: 9px;
+  height: 100%;
+  flex: 1 1 0;
+  align-items: flex-end;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.spine-day i {
+  display: block;
+  width: 100%;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 30%, var(--hover));
+  transition: background-color 120ms ease;
+}
+
+.spine-day:hover i {
+  background: color-mix(in srgb, var(--accent) 62%, transparent);
+}
+
+.spine-day.is-today i {
+  background: var(--accent);
+}
+
+.spine-day.has-starred i {
+  border-top: 2px solid var(--star);
+}
+
+.spine-day.is-empty {
+  cursor: default;
+}
+
+.spine-day.is-empty i {
+  height: 2px;
+  background: var(--hover);
+}
+
+.spine-day:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
 .search-field {
   display: flex;
   height: 29px;

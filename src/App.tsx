@@ -35,6 +35,7 @@ import {
 import { TrajectoryRenderer, trajectoryStats } from "@trajectories/renderer";
 import { CommandPalette, type PaletteAction, type PaletteSession } from "./CommandPalette";
 import { Inspector } from "./Inspector";
+import { SessionSpine } from "./SessionSpine";
 import { TrajectoryFind } from "./TrajectoryFind";
 import { Welcome } from "./Welcome";
 import { backend } from "./lib/backend";
@@ -1893,6 +1894,15 @@ export default function App() {
                 </button>
               ) : null}
             </div>
+            {!searchPending ? (
+              <SessionSpine
+                sessions={filtered}
+                starredKeys={starredKeys}
+                onJump={(index) =>
+                  sessionVirtualizer.scrollToIndex(index, { align: "start" })
+                }
+              />
+            ) : null}
             <label className="search-field">
               <Search size={13} aria-hidden="true" />
               <input

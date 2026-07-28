@@ -256,6 +256,15 @@ test("search uses backend results without replacing the saved selection", async 
     assert.ok(
       testing.screen.getByRole("button", { name: "Refresh All sessions" }),
     );
+    // The almanac spine: both visible sessions share one day, so exactly one
+    // bar is active; a (keyboard) click on it scrolls the list to that day.
+    const spineDay = testing.screen.getByRole("button", {
+      name: /2 sessions$/,
+    });
+    assert.ok(spineDay.closest(".session-spine"));
+    const scrollsBeforeSpineJump = listScrolls.length;
+    testing.fireEvent.click(spineDay);
+    assert.ok(listScrolls.length > scrollsBeforeSpineJump);
     testing.fireEvent.click(
       testing.screen.getByRole("button", { name: /^Claude Code/ }),
     );
