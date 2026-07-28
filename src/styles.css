@@ -52,16 +52,20 @@ button:disabled {
 }
 
 .app-shell {
-  --line: rgba(255, 255, 255, 0.08);
-  --line-strong: rgba(255, 255, 255, 0.12);
-  --titlebar: rgba(24, 26, 26, 0.9);
-  --titlebar-gradient: linear-gradient(
-    rgba(31, 34, 33, 0.92),
-    rgba(24, 26, 26, 0.9)
-  );
-  --sidebar: rgba(27, 29, 28, 0.95);
-  --sessions: #1a1c1c;
+  /* Two planes, not four: one chrome surface carries the library (titlebar,
+     agents, sessions) and the darker reading surface carries the transcript.
+     Seams between chrome regions are whispers; the full hairline is reserved
+     for the boundary between the planes. */
+  --line: rgba(255, 255, 255, 0.06);
+  --line-faint: rgba(255, 255, 255, 0.035);
+  --line-strong: rgba(255, 255, 255, 0.11);
+  --chrome: #1b1d1c;
+  --titlebar: var(--chrome);
+  --sidebar: var(--chrome);
+  --sessions: var(--chrome);
   --content: #131414;
+  --shadow-raise: 0 2px 8px rgba(0, 0, 0, 0.18), 0 12px 30px rgba(0, 0, 0, 0.28);
+  --shadow-pop: 0 4px 14px rgba(0, 0, 0, 0.24), 0 28px 68px rgba(0, 0, 0, 0.42);
   --hover: rgba(255, 255, 255, 0.045);
   --selected: rgba(255, 255, 255, 0.095);
   --selection-strong: #2b5a49;
@@ -102,16 +106,13 @@ button:disabled {
 
 .app-shell.theme-light {
   color-scheme: light;
-  --line: rgba(34, 45, 40, 0.1);
-  --line-strong: rgba(34, 45, 40, 0.16);
-  --titlebar: rgba(242, 242, 240, 0.94);
-  --titlebar-gradient: linear-gradient(
-    rgba(248, 248, 246, 0.95),
-    rgba(236, 236, 233, 0.94)
-  );
-  --sidebar: rgba(236, 238, 236, 0.96);
-  --sessions: #f4f4f2;
+  --line: rgba(34, 45, 40, 0.08);
+  --line-faint: rgba(34, 45, 40, 0.05);
+  --line-strong: rgba(34, 45, 40, 0.14);
+  --chrome: #f0f1ee;
   --content: #fafaf9;
+  --shadow-raise: 0 2px 8px rgba(28, 40, 34, 0.08), 0 12px 30px rgba(28, 40, 34, 0.12);
+  --shadow-pop: 0 4px 14px rgba(28, 40, 34, 0.09), 0 28px 68px rgba(28, 40, 34, 0.16);
   --hover: rgba(33, 46, 41, 0.05);
   --selected: rgba(52, 69, 63, 0.1);
   --selection-strong: #2f7d5d;
@@ -146,9 +147,7 @@ button:disabled {
   min-width: 0;
   padding: 0 12px 4px;
   border-bottom: 1px solid var(--line);
-  background: var(--titlebar-gradient, var(--titlebar));
-  backdrop-filter: blur(24px) saturate(130%);
-  -webkit-backdrop-filter: blur(24px) saturate(130%);
+  background: var(--titlebar);
   user-select: none;
 }
 
@@ -297,7 +296,7 @@ button:disabled {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   overflow: hidden;
-  border-right: 1px solid var(--line);
+  border-right: 1px solid var(--line-faint);
   background: var(--sidebar);
 }
 
@@ -1067,7 +1066,7 @@ button:disabled {
   border: 1px solid var(--line-strong);
   border-radius: calc(var(--control-radius) + 2px);
   background: color-mix(in srgb, var(--content) 94%, var(--text) 6%);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+  box-shadow: var(--shadow-raise);
 }
 
 .trajectory-find input {
@@ -1438,7 +1437,7 @@ button:disabled {
   border: 1px solid var(--line-strong);
   border-radius: 14px;
   background: var(--sessions);
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-pop);
   text-align: center;
 }
 
@@ -1583,7 +1582,7 @@ button:disabled {
   border: 1px solid var(--line-strong);
   border-radius: 12px;
   background: var(--sessions);
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-pop);
 }
 
 .palette-input {
