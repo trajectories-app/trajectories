@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Ellipsis,
   Info,
   LineSquiggle,
   List,
@@ -387,6 +388,8 @@ export default function App() {
   const [resizingPane, setResizingPane] = useState(false);
   const [showUnusedAgents, setShowUnusedAgents] = useState(false);
   const [showEmpties, setShowEmpties] = useState(false);
+  const [libraryMenuOpen, setLibraryMenuOpen] = useState(false);
+  const libraryMenuRef = useRef<HTMLDivElement>(null);
   const [inspectorOpen, setInspectorOpen] = useState(initialInspectorOpen);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [welcomeVisible, setWelcomeVisible] = useState(false);
@@ -933,6 +936,28 @@ export default function App() {
   }, [viewKey, visibleSourceViews]);
 
   useEffect(() => {
+    if (!libraryMenuOpen) return;
+    const closeOnOutsidePress = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        libraryMenuRef.current?.contains(event.target)
+      ) {
+        return;
+      }
+      setLibraryMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setLibraryMenuOpen(false);
+    };
+    window.addEventListener("pointerdown", closeOnOutsidePress);
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      window.removeEventListener("pointerdown", closeOnOutsidePress);
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [libraryMenuOpen]);
+
+  useEffect(() => {
     const focusSessionSearch = (event: KeyboardEvent) => {
       if (
         event.key.toLowerCase() !== "f" ||
@@ -1388,6 +1413,11 @@ export default function App() {
         label: showEmpties ? "Hide empty sessions" : "Show empty sessions",
         run: () => setShowEmpties((value) => !value),
       },
+      {
+        id: "toggle-unused-agents",
+        label: showUnusedAgents ? "Hide unused agents" : "Show unused agents",
+        run: () => setShowUnusedAgents((value) => !value),
+      },
     );
     if (selectedTrajectory) {
       actions.push({
@@ -1571,18 +1601,6 @@ export default function App() {
       <main className="three-pane">
         <nav className="source-sidebar" aria-label="Coding agents">
           <div className="sidebar-scroll">
-            <div className="source-heading sidebar-heading-row">
-              <h1>Agents</h1>
-              <button
-                className="header-action"
-                title="Refresh all coding agents"
-                disabled={globalSync || syncing.size > 0}
-                onClick={() => void syncAll()}
-              >
-                <RefreshCw size={13} />
-                Refresh all
-              </button>
-            </div>
             <div className="source-tabs">
               <div
                 className={`source-tab ${showingAll ? "selected" : ""}`}
@@ -1603,6 +1621,17 @@ export default function App() {
                     {allTrajectories.length.toLocaleString()}
                   </span>
                 </button>
+                {!globalSync && syncing.size === 0 ? (
+                  <button
+                    type="button"
+                    className="source-refresh"
+                    aria-label="Refresh all agents"
+                    title="Refresh all agents"
+                    onClick={() => void syncAll()}
+                  >
+                    <RefreshCw size={11} />
+                  </button>
+                ) : null}
               </div>
               {starredTrajectories.length ? (
                 <div
@@ -1674,6 +1703,23 @@ export default function App() {
                         </span>
                       ) : null}
                     </button>
+                    {!globalSync && !isSyncing ? (
+                      <button
+                        type="button"
+                        className="source-refresh"
+                        aria-label={`Refresh ${item.label}`}
+                        title={
+                          current?.syncedAt
+                            ? `Refresh ${item.label} — updated ${new Date(
+                                current.syncedAt,
+                              ).toLocaleString()}`
+                            : `Refresh ${item.label}`
+                        }
+                        onClick={() => void syncOne(item.id)}
+                      >
+                        <RefreshCw size={11} />
+                      </button>
+                    ) : null}
                   </div>
                 );
               })}
@@ -1727,25 +1773,63 @@ export default function App() {
               </>
             ) : null}
           </div>
-          <div className="source-options">
-            <label>
-              <input
-                type="checkbox"
-                checked={showEmpties}
-                onChange={(event) => setShowEmpties(event.target.checked)}
-              />
-              <span className="source-option-checkbox" aria-hidden="true" />
-              <span className="source-option-label">Show empty sessions</span>
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={showUnusedAgents}
-                onChange={(event) => setShowUnusedAgents(event.target.checked)}
-              />
-              <span className="source-option-checkbox" aria-hidden="true" />
-              <span className="source-option-label">Show unused agents</span>
-            </label>
+          <div className="sidebar-foot" ref={libraryMenuRef}>
+            {libraryMenuOpen ? (
+              <div
+                className="sidebar-menu"
+                role="group"
+                aria-label="Library options"
+              >
+                <button
+                  type="button"
+                  className="sidebar-menu-action"
+                  disabled={globalSync || syncing.size > 0}
+                  onClick={() => {
+                    setLibraryMenuOpen(false);
+                    void syncAll();
+                  }}
+                >
+                  <RefreshCw size={12} />
+                  Refresh all agents
+                </button>
+                <div className="sidebar-menu-separator" role="presentation" />
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={showEmpties}
+                    onChange={(event) => setShowEmpties(event.target.checked)}
+                  />
+                  <span className="source-option-checkbox" aria-hidden="true" />
+                  <span className="source-option-label">
+                    Show empty sessions
+                  </span>
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={showUnusedAgents}
+                    onChange={(event) =>
+                      setShowUnusedAgents(event.target.checked)
+                    }
+                  />
+                  <span className="source-option-checkbox" aria-hidden="true" />
+                  <span className="source-option-label">
+                    Show unused agents
+                  </span>
+                </label>
+              </div>
+            ) : null}
+            <button
+              type="button"
+              className={`icon-button compact${libraryMenuOpen ? " toggled" : ""}`}
+              aria-label="Library options"
+              aria-haspopup="true"
+              aria-expanded={libraryMenuOpen}
+              title="Library options"
+              onClick={() => setLibraryMenuOpen((value) => !value)}
+            >
+              <Ellipsis size={15} />
+            </button>
           </div>
           <PaneResizeHandle
             label="Resize agents pane"
@@ -1767,38 +1851,27 @@ export default function App() {
             <div className="heading-title-row sidebar-heading-row">
               <h1>{sourceInfo.label}</h1>
               {!showingStarred ? (
-                <div className="source-sync-controls">
-                  {!showingAll && sourceLibrary?.syncedAt ? (
-                    <time
-                      className="source-sync-state"
-                      dateTime={sourceLibrary.syncedAt}
-                      title={`Last refreshed ${new Date(
-                        sourceLibrary.syncedAt,
-                      ).toLocaleString()}`}
-                    >
-                      {syncing.has(source)
-                        ? "Still importing…"
-                        : `Updated ${formatSessionDate(
-                            sourceLibrary.syncedAt,
-                          )}`}
-                    </time>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="header-action header-icon-action"
-                    aria-label={`Refresh ${sourceInfo.label} sessions`}
-                    title={`Refresh ${sourceInfo.label} sessions`}
-                    disabled={
-                      globalSync ||
-                      (showingAll ? syncing.size > 0 : syncing.has(source))
-                    }
-                    onClick={() =>
-                      void (showingAll ? syncAll() : syncOne(source))
-                    }
-                  >
-                    <RefreshCw size={13} />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  className="header-action header-icon-action"
+                  aria-label={`Refresh ${sourceInfo.label} sessions`}
+                  title={
+                    !showingAll && sourceLibrary?.syncedAt
+                      ? `Refresh ${sourceInfo.label} sessions — updated ${new Date(
+                          sourceLibrary.syncedAt,
+                        ).toLocaleString()}`
+                      : `Refresh ${sourceInfo.label} sessions`
+                  }
+                  disabled={
+                    globalSync ||
+                    (showingAll ? syncing.size > 0 : syncing.has(source))
+                  }
+                  onClick={() =>
+                    void (showingAll ? syncAll() : syncOne(source))
+                  }
+                >
+                  <RefreshCw size={13} />
+                </button>
               ) : null}
             </div>
             <label className="search-field">
@@ -2215,6 +2288,7 @@ export default function App() {
                   summary={selectedSummary}
                   trajectory={selectedTrajectory}
                   sourceLabel={selectedSourceInfo.label}
+                  librarySyncedAt={selectedSourceLibrary?.syncedAt}
                   canReveal={canReveal}
                   onReveal={revealSelected}
                   originalTrajectoryAvailable={originalTrajectoryAvailable}

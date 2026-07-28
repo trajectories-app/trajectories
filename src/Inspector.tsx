@@ -73,6 +73,7 @@ export function Inspector({
   summary,
   trajectory,
   sourceLabel,
+  librarySyncedAt,
   canReveal,
   onReveal,
   originalTrajectoryAvailable,
@@ -82,6 +83,7 @@ export function Inspector({
   summary: TrajectorySummary;
   trajectory: StoredTrajectory | null;
   sourceLabel: string;
+  librarySyncedAt?: string;
   canReveal: boolean;
   onReveal: () => void;
   originalTrajectoryAvailable: boolean;
@@ -245,6 +247,13 @@ export function Inspector({
               label="On disk"
               value={formatBytes(summary.sizeBytes) ?? "Original file"}
               detail={summary.path}
+            />
+          ) : null}
+          {librarySyncedAt ? (
+            <InfoRow
+              label="Refreshed"
+              value={formatStamp(librarySyncedAt) ?? librarySyncedAt}
+              detail={`When ${sourceLabel} sessions were last imported`}
             />
           ) : null}
           <InfoRow

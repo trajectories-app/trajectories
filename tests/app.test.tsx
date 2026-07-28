@@ -326,6 +326,9 @@ test("search uses backend results without replacing the saved selection", async 
       false,
     );
     await testing.waitFor(() => assert.ok(trajectoryScrolls.length > 0));
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: "Library options" }),
+    );
     const showUnusedAgents = testing.screen.getByRole("checkbox", {
       name: "Show unused agents",
     });
@@ -345,7 +348,12 @@ test("search uses backend results without replacing the saved selection", async 
     );
     await testing.screen.findByRole("heading", { name: "Deep Agents" });
     assert.equal(testing.screen.queryByText("Still importing…"), null);
-    assert.ok(testing.screen.getByText(/^Updated /));
+    assert.match(
+      testing.screen.getByRole("button", {
+        name: "Refresh Deep Agents sessions",
+      }).title,
+      /updated/,
+    );
     testing.fireEvent.click(
       testing.screen.getByRole("button", { name: /^Claude Code/ }),
     );
