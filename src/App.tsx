@@ -8,6 +8,7 @@ import {
   Copy,
   CornerUpLeft,
   Ellipsis,
+  EyeOff,
   Info,
   LineSquiggle,
   List,
@@ -49,6 +50,14 @@ import {
   projectName,
 } from "./lib/searchQuery";
 import { agentCallTargets, agentLaunchLabel } from "./lib/agentLinks";
+import {
+  HIDDEN_PROJECTS_KEY,
+  isHiddenTrajectory,
+  loadHiddenProjects,
+  normalizeProjectPath,
+  projectPathLabel,
+  saveHiddenProjects,
+} from "./lib/hiddenProjects";
 import {
   agentGroupKey,
   arrangeSessionTree,
@@ -438,6 +447,10 @@ export default function App() {
   const [resizingPane, setResizingPane] = useState(false);
   const [showUnusedAgents, setShowUnusedAgents] = useState(false);
   const [showEmpties, setShowEmpties] = useState(false);
+  const [hiddenProjects, setHiddenProjects] = useState<string[]>(
+    loadHiddenProjects,
+  );
+  const [showHiddenProjects, setShowHiddenProjects] = useState(false);
   const [libraryMenuOpen, setLibraryMenuOpen] = useState(false);
   const libraryMenuRef = useRef<HTMLDivElement>(null);
   const [inspectorOpen, setInspectorOpen] = useState(initialInspectorOpen);
@@ -485,16 +498,19 @@ export default function App() {
   } | null>(null);
 
   useEffect(() => {
-    const syncStarredState = (event: StorageEvent) => {
+    const syncSharedState = (event: StorageEvent) => {
       if (
         event.key === STARRED_TRAJECTORIES_KEY ||
         event.key === null
       ) {
         setStarred(loadStarredTrajectories());
       }
+      if (event.key === HIDDEN_PROJECTS_KEY || event.key === null) {
+        setHiddenProjects(loadHiddenProjects());
+      }
     };
-    window.addEventListener("storage", syncStarredState);
-    return () => window.removeEventListener("storage", syncStarredState);
+    window.addEventListener("storage", syncSharedState);
+    return () => window.removeEventListener("storage", syncSharedState);
   }, []);
 
   const resizeSessionPane = useCallback((width: number) => {
@@ -661,6 +677,15 @@ export default function App() {
     () => new Set(starred.map(trajectoryRefKey)),
     [starred],
   );
+  // Sessions from hidden projects (and everything beneath those
+  // directories) stay out of every list until temporarily revealed.
+  const projectVisible = useCallback(
+    (trajectory: TrajectorySummary) =>
+      showHiddenProjects ||
+      hiddenProjects.length === 0 ||
+      !isHiddenTrajectory(trajectory, hiddenProjects),
+    [hiddenProjects, showHiddenProjects],
+  );
   const allTrajectories = useMemo(() => {
     if (!library) return [];
     return SOURCES.flatMap(
@@ -671,18 +696,24 @@ export default function App() {
   }, [library]);
   const starredTrajectories = useMemo(
     () =>
-      allTrajectories.filter((trajectory) =>
-        starredKeys.has(trajectoryRefKey(trajectory)),
+      allTrajectories.filter(
+        (trajectory) =>
+          starredKeys.has(trajectoryRefKey(trajectory)) &&
+          projectVisible(trajectory),
       ),
-    [allTrajectories, starredKeys],
+    [allTrajectories, projectVisible, starredKeys],
   );
   const visibleSources = useMemo(
     () =>
       SOURCES.filter((item) => {
         if (showUnusedAgents) return true;
-        return (library?.sources[item.id]?.trajectories.length ?? 0) > 0;
+        return (
+          (library?.sources[item.id]?.trajectories ?? []).filter(
+            projectVisible,
+          ).length > 0
+        );
       }),
-    [library, showUnusedAgents],
+    [library, projectVisible, showUnusedAgents],
   );
   const viewKey: SourceView = showingAll
     ? "all"
@@ -707,7 +738,7 @@ export default function App() {
   const normalizedText = parsedQuery.text.toLowerCase();
   const queryActive = query.trim().length > 0;
   const matching = useMemo(() => {
-    let list = trajectories;
+    let list = trajectories.filter(projectVisible);
     if (hasStructuredFilters(parsedQuery)) {
       list = list.filter((trajectory) =>
         matchesStructuredFilters(trajectory, parsedQuery),
@@ -725,7 +756,14 @@ export default function App() {
       );
     }
     return list;
-  }, [normalizedText, parsedQuery, searchResult, trajectories, viewKey]);
+  }, [
+    normalizedText,
+    parsedQuery,
+    projectVisible,
+    searchResult,
+    trajectories,
+    viewKey,
+  ]);
   // Nesting turns off while searching or in the starred view so no match or
   // starred session can hide inside a collapsed agent group.
   const nestingActive = !showingStarred && !queryActive;
@@ -1391,6 +1429,21 @@ export default function App() {
     [showingAggregate, showingStarred, source, starredKeys],
   );
 
+  const hideProject = (cwd: string) => {
+    const path = normalizeProjectPath(cwd);
+    if (hiddenProjects.includes(path)) return;
+    const next = [...hiddenProjects, path];
+    setHiddenProjects(next);
+    saveHiddenProjects(next);
+  };
+  const unhideProject = (path: string) => {
+    const next = hiddenProjects.filter((entry) => entry !== path);
+    setHiddenProjects(next);
+    saveHiddenProjects(next);
+    // The reveal toggle has nothing left to reveal.
+    if (next.length === 0) setShowHiddenProjects(false);
+  };
+
   const selectedAgentChildren = useMemo(() => {
     if (!selectedSummary) return [];
     const key = trajectoryRefKey(selectedSummary);
@@ -1636,7 +1689,9 @@ export default function App() {
     return SOURCES.flatMap((item) => {
       const summaries = library.sources[item.id]?.trajectories ?? [];
       return summaries
-        .filter((summary) => !isEmptyTrajectory(summary))
+        .filter(
+          (summary) => !isEmptyTrajectory(summary) && projectVisible(summary),
+        )
         .map((summary) => ({
           source: item.id,
           id: summary.id,
@@ -1655,7 +1710,7 @@ export default function App() {
         (right.updatedAt ?? "").localeCompare(left.updatedAt ?? "")
       );
     });
-  }, [library, starredKeys]);
+  }, [library, projectVisible, starredKeys]);
 
   const paletteActions: PaletteAction[] = (() => {
     const actions: PaletteAction[] = [
@@ -1701,6 +1756,17 @@ export default function App() {
         run: () => setShowUnusedAgents((value) => !value),
       },
     );
+    if (
+      selectedSummary?.cwd &&
+      !isHiddenTrajectory(selectedSummary, hiddenProjects)
+    ) {
+      const cwd = selectedSummary.cwd;
+      actions.push({
+        id: "hide-project",
+        label: `Hide project ${projectName(selectedSummary)}`,
+        run: () => hideProject(cwd),
+      });
+    }
     if (selectedTrajectory) {
       actions.push({
         id: "copy-json",
@@ -1918,6 +1984,77 @@ export default function App() {
                           Show unused agents
                         </span>
                       </label>
+                      {selectedSummary?.cwd &&
+                      !isHiddenTrajectory(selectedSummary, hiddenProjects) ? (
+                        <>
+                          <div
+                            className="library-menu-separator"
+                            role="presentation"
+                          />
+                          <button
+                            type="button"
+                            className="library-menu-action"
+                            title={`Hide every session under ${selectedSummary.cwd}`}
+                            onClick={() => {
+                              setLibraryMenuOpen(false);
+                              hideProject(selectedSummary.cwd!);
+                            }}
+                          >
+                            <EyeOff size={12} />
+                            Hide project {selectedProject}
+                          </button>
+                        </>
+                      ) : null}
+                      {hiddenProjects.length ? (
+                        <>
+                          <div
+                            className="library-menu-separator"
+                            role="presentation"
+                          />
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={showHiddenProjects}
+                              onChange={(event) =>
+                                setShowHiddenProjects(event.target.checked)
+                              }
+                            />
+                            <span
+                              className="source-option-checkbox"
+                              aria-hidden="true"
+                            />
+                            <span className="source-option-label">
+                              Show hidden projects
+                            </span>
+                          </label>
+                          <div
+                            className="hidden-project-list"
+                            role="group"
+                            aria-label="Hidden projects"
+                          >
+                            {hiddenProjects.map((path) => (
+                              <div
+                                key={path}
+                                className="hidden-project-row"
+                                title={path}
+                              >
+                                <span className="hidden-project-name">
+                                  {projectPathLabel(path)}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="hidden-project-remove"
+                                  aria-label={`Unhide project ${projectPathLabel(path)}`}
+                                  title="Unhide project"
+                                  onClick={() => unhideProject(path)}
+                                >
+                                  <X size={10} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </>
+                      ) : null}
                     </div>
                   ) : null}
                   <button
@@ -1983,10 +2120,13 @@ export default function App() {
               ) : null}
               {visibleSources.map((item) => {
                 // Agent sessions ride along with their parents; the chip
-                // counts the sessions a person actually started.
+                // counts the visible sessions a person actually started.
                 const conversationCount = (
                   library?.sources[item.id]?.trajectories ?? []
-                ).filter((trajectory) => !trajectory.agent).length;
+                ).filter(
+                  (trajectory) =>
+                    !trajectory.agent && projectVisible(trajectory),
+                ).length;
                 const active =
                   !showingAggregate &&
                   item.id === source &&

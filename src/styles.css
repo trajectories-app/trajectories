@@ -486,6 +486,61 @@ button:disabled {
   background: var(--hover);
 }
 
+/* Hidden projects live in the library menu: quiet rows with an unhide
+   affordance, beneath the reveal toggle. */
+.hidden-project-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.hidden-project-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 3px 28px;
+  border-radius: 6px;
+  color: var(--subtle);
+  font-size: 12px;
+}
+
+.hidden-project-row:hover {
+  color: var(--soft);
+  background: var(--hover);
+}
+
+.hidden-project-name {
+  overflow: hidden;
+  min-width: 0;
+  flex: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hidden-project-remove {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.hidden-project-remove:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.hidden-project-remove:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
 .library-menu-separator {
   height: 1px;
   margin: 4px 3px;

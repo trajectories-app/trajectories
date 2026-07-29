@@ -98,6 +98,16 @@ scrolled to and highlighting the exact call that launched it. Agents whose
 parent is missing or filtered out fall back to ordinary rows, and searching
 flattens the hierarchy so a match can never hide inside a collapsed group.
 
+## Hiding projects
+
+The library options menu (and the command palette) can hide the selected
+session's project. Hiding filters every session whose working directory sits
+at or beneath the hidden path — worktrees and nested checkouts included —
+from all lists, counts, and the palette. Hidden projects are managed from
+the same menu: a "Show hidden projects" toggle reveals them temporarily, and
+each entry can be unhidden. The filter lives in the app's own storage; no
+agent store is modified.
+
 ## Architecture
 
 ```text
