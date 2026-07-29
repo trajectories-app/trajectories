@@ -371,6 +371,12 @@ details[open] > summary .trj-chevron {
   outline-offset: 1px;
 }
 
+/* The call site a reader returned to from a spawned agent's transcript. */
+.trj-action.is-call-origin {
+  border-color: color-mix(in srgb, var(--trj-accent) 32%, transparent);
+  background: color-mix(in srgb, var(--trj-accent) 6%, transparent);
+}
+
 .trj-activity-meta {
   flex: 0 0 auto;
   margin-left: auto;

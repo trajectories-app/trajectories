@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   ChevronLeft,
+  CornerLeftUp,
   Copy,
   Ellipsis,
   Info,
@@ -1365,6 +1366,60 @@ export default function App() {
     [queryActive, selectTrajectory, showingStarred, starredKeys],
   );
 
+  // Returning from an agent's transcript should land the parent transcript
+  // on the very call that spawned the agent. The request survives exactly as
+  // long as the parent stays selected.
+  const [parentReturnFocus, setParentReturnFocus] = useState<
+    { key: string; toolCallId: string } | undefined
+  >();
+  useEffect(() => {
+    if (
+      parentReturnFocus &&
+      (!selectedSummary ||
+        trajectoryRefKey(selectedSummary) !== parentReturnFocus.key)
+    ) {
+      setParentReturnFocus(undefined);
+    }
+  }, [parentReturnFocus, selectedSummary]);
+
+  const selectedParentSummary = useMemo(() => {
+    if (!selectedSummary?.parentId) return undefined;
+    return library?.sources[selectedSummary.source]?.trajectories.find(
+      (trajectory) => trajectory.id === selectedSummary.parentId,
+    );
+  }, [library, selectedSummary]);
+
+  const openParentSession = useCallback(() => {
+    if (!selectedParentSummary) return;
+    if (selectedSummary?.toolUseId) {
+      setParentReturnFocus({
+        key: trajectoryRefKey(selectedParentSummary),
+        toolCallId: selectedSummary.toolUseId,
+      });
+    }
+    if (queryActive) setQuery("");
+    if (
+      showingStarred &&
+      !starredKeys.has(trajectoryRefKey(selectedParentSummary))
+    ) {
+      setViewMode("source");
+      setSource(selectedParentSummary.source);
+      setSelectedIds((current) => ({
+        ...current,
+        [selectedParentSummary.source]: selectedParentSummary.id,
+      }));
+      return;
+    }
+    selectTrajectory(selectedParentSummary);
+  }, [
+    queryActive,
+    selectTrajectory,
+    selectedParentSummary,
+    selectedSummary,
+    showingStarred,
+    starredKeys,
+  ]);
+
   const agentSessions = useMemo(():
     | Record<string, AgentSessionLink>
     | undefined => {
@@ -2428,6 +2483,24 @@ export default function App() {
                     </span>
                     <div>
                       <h2>{trajectoryTitle(selectedSummary)}</h2>
+                      {selectedParentSummary ? (
+                        <p className="content-parent-line">
+                          <button
+                            type="button"
+                            className="parent-return"
+                            title={`Back to “${trajectoryTitle(
+                              selectedParentSummary,
+                            )}” at the call that spawned this agent`}
+                            onClick={openParentSession}
+                          >
+                            <CornerLeftUp size={11} aria-hidden="true" />
+                            <span className="parent-return-label">
+                              Spawned by{" "}
+                              {trajectoryTitle(selectedParentSummary)}
+                            </span>
+                          </button>
+                        </p>
+                      ) : null}
                       <p className="content-stats">
                         <DotSeparated>
                           {stats
@@ -2516,6 +2589,13 @@ export default function App() {
                       chrome="minimal"
                       onOpenUrl={RUNNING_IN_TAURI ? openUrl : undefined}
                       agentSessions={agentSessions}
+                      focusToolCallId={
+                        selectedSummary &&
+                        parentReturnFocus?.key ===
+                          trajectoryRefKey(selectedSummary)
+                          ? parentReturnFocus.toolCallId
+                          : undefined
+                      }
                       scrollElement={
                         showingWelcome || trajectoryFindOpen
                           ? undefined

@@ -82,9 +82,17 @@ test("nests agent sessions under their spawning session with fold-away disclosur
     configurable: true,
     value: globalThis.ResizeObserver,
   });
+  const trajectoryScrolls: Array<ScrollToOptions | number | undefined> = [];
   Object.defineProperty(dom.window.HTMLElement.prototype, "scrollTo", {
     configurable: true,
-    value() {},
+    value(options?: ScrollToOptions | number) {
+      if (
+        this instanceof dom.window.HTMLElement &&
+        this.classList.contains("trajectory-scroll")
+      ) {
+        trajectoryScrolls.push(options);
+      }
+    },
   });
   for (const property of ["clientHeight", "offsetHeight"]) {
     Object.defineProperty(dom.window.HTMLElement.prototype, property, {
@@ -294,6 +302,32 @@ test("nests agent sessions under their spawning session with fold-away disclosur
         .getByRole("button", { name: /^Refactor the adapter/ })
         .getAttribute("aria-expanded"),
       "true",
+    );
+
+    // The agent's transcript names its parent; returning lands the parent
+    // transcript on the highlighted call that spawned the agent.
+    const parentReturn = await testing.screen.findByRole("button", {
+      name: /^Spawned by Refactor the adapter/,
+    });
+    trajectoryScrolls.length = 0;
+    testing.fireEvent.click(parentReturn);
+    await testing.screen.findByRole("heading", { name: parent.title });
+    assert.equal(
+      testing.screen
+        .getByRole("button", { name: /^Refactor the adapter/ })
+        .getAttribute("aria-current"),
+      "true",
+    );
+    await testing.waitFor(() =>
+      assert.ok(
+        dom.window.document.querySelector(".trj-action.is-call-origin"),
+      ),
+    );
+    await testing.waitFor(() => assert.ok(trajectoryScrolls.length > 0));
+    // A parent opened on its own carries no call-site focus.
+    assert.equal(
+      testing.screen.queryByRole("button", { name: /^Spawned by/ }),
+      null,
     );
   } finally {
     view.unmount();

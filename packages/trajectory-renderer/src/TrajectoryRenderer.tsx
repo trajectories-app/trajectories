@@ -79,6 +79,13 @@ export interface TrajectoryRendererProps {
    * agent's transcript.
    */
   agentSessions?: Record<string, AgentSessionLink>;
+  /**
+   * Tool call to land on when the transcript opens — used when returning
+   * from a spawned agent's transcript to the call site that launched it.
+   * The row is scrolled into view, highlighted, and unfolded from its
+   * activity cluster.
+   */
+  focusToolCallId?: string;
 }
 
 const ACTION_ICONS: Record<ToolActionKind, LucideIcon> = {
@@ -310,17 +317,21 @@ function ToolActionRow({
   expanded,
   onExpandedChange,
   agentSession,
+  callOrigin = false,
 }: {
   item: ToolTimelineItem;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
   agentSession?: AgentSessionLink;
+  callOrigin?: boolean;
 }) {
   const action = toolAction(item);
   const Icon = ACTION_ICONS[action.kind];
   return (
     <Disclosure
-      className={`trj-activity trj-action${item.orphaned ? " is-orphaned" : ""}`}
+      className={`trj-activity trj-action${item.orphaned ? " is-orphaned" : ""}${
+        callOrigin ? " is-call-origin" : ""
+      }`}
       summary={
         <>
           <ChevronRight size={13} className="trj-chevron" />
@@ -384,12 +395,14 @@ function ToolCluster({
   expandedKeys,
   setExpanded,
   agentSessions,
+  focusToolCallId,
 }: {
   item: ToolGroupTimelineItem;
   itemKey: string;
   expandedKeys: Set<string>;
   setExpanded: (key: string, expanded: boolean) => void;
   agentSessions?: Record<string, AgentSessionLink>;
+  focusToolCallId?: string;
 }) {
   if (item.tools.length === 1) {
     const only = item.tools[0];
@@ -400,6 +413,7 @@ function ToolCluster({
         expanded={expandedKeys.has(rowKey)}
         onExpandedChange={(next) => setExpanded(rowKey, next)}
         agentSession={agentSessions?.[only.id]}
+        callOrigin={only.id === focusToolCallId}
       />
     );
   }
@@ -429,6 +443,7 @@ function ToolCluster({
                 expanded={expandedKeys.has(rowKey)}
                 onExpandedChange={(next) => setExpanded(rowKey, next)}
                 agentSession={agentSessions?.[tool.id]}
+                callOrigin={tool.id === focusToolCallId}
               />
             );
           })}
@@ -511,6 +526,7 @@ function TimelineItemView({
   onOpenUrl,
   now,
   agentSessions,
+  focusToolCallId,
 }: {
   item: TrajectoryViewItem;
   itemKey: string;
@@ -520,6 +536,7 @@ function TimelineItemView({
   onOpenUrl?: (url: string) => void | Promise<void>;
   now: number;
   agentSessions?: Record<string, AgentSessionLink>;
+  focusToolCallId?: string;
 }) {
   if (item.type === "tools") {
     return (
@@ -529,6 +546,7 @@ function TimelineItemView({
         expandedKeys={expandedKeys}
         setExpanded={setExpanded}
         agentSessions={agentSessions}
+        focusToolCallId={focusToolCallId}
       />
     );
   }
@@ -574,6 +592,7 @@ export function TrajectoryRenderer({
   onMetadataCollapsedChange,
   scrollElement,
   agentSessions,
+  focusToolCallId,
 }: TrajectoryRendererProps) {
   const timeline = useMemo(
     () => buildTrajectoryViewTimeline(trajectory.records),
@@ -776,6 +795,36 @@ export function TrajectoryRenderer({
     );
   }, [disclosureScope]);
 
+  // Returning from a spawned agent's transcript lands on the call site:
+  // unfold the launching row's cluster and scroll it into view.
+  useEffect(() => {
+    if (!focusToolCallId) return;
+    const index = timeline.findIndex(
+      (item) =>
+        item.type === "tools" &&
+        item.tools.some((tool) => tool.id === focusToolCallId),
+    );
+    if (index < 0) return;
+    const item = timeline[index];
+    if (item?.type === "tools" && item.tools.length > 1) {
+      setActivityExpanded(`${disclosureScope}:${item.key}`, true);
+    }
+    if (!virtualized) return;
+    // One frame later the measured scroll margin has been committed, so the
+    // virtualizer computes the row's offset against the final layout.
+    const frame = window.requestAnimationFrame(() => {
+      timelineVirtualizer.scrollToIndex(index, { align: "center" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [
+    disclosureScope,
+    focusToolCallId,
+    setActivityExpanded,
+    timeline,
+    timelineVirtualizer,
+    virtualized,
+  ]);
+
   useEffect(() => {
     originalLoadSequence.current += 1;
     setLoadedOriginalTrajectory(originalTrajectory);
@@ -964,6 +1013,7 @@ export function TrajectoryRenderer({
                     onOpenUrl={onOpenUrl}
                     now={timestampNow}
                     agentSessions={agentSessions}
+                    focusToolCallId={focusToolCallId}
                   />
                 </div>
               );
@@ -981,6 +1031,7 @@ export function TrajectoryRenderer({
                   onOpenUrl={onOpenUrl}
                   now={timestampNow}
                   agentSessions={agentSessions}
+                  focusToolCallId={focusToolCallId}
                 />
               );
             })}
