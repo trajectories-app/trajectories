@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  ArrowUpRight,
   Bot,
   Box,
   ChevronDown,
@@ -54,6 +55,12 @@ import type {
   TrajectoryViewItem,
 } from "./types";
 
+/** A tool call that launched another session the host can navigate to. */
+export interface AgentLaunch {
+  /** Short human label for the launched session (type or description). */
+  label: string;
+}
+
 export interface TrajectoryRendererProps {
   trajectory: RenderableTrajectory;
   assistantLabel?: string;
@@ -71,6 +78,19 @@ export interface TrajectoryRendererProps {
   metadataCollapsed?: boolean;
   onMetadataCollapsedChange?: (collapsed: boolean) => void;
   scrollElement?: HTMLElement | null;
+  /**
+   * Tool calls (keyed by tool-call id) that spawned other sessions the host
+   * can open. Matching activity rows grow an "Open agent" affordance that
+   * calls `onOpenAgentLaunch` with the tool-call id.
+   */
+  agentLaunches?: Record<string, AgentLaunch>;
+  onOpenAgentLaunch?: (toolCallId: string) => void;
+  /**
+   * Scrolls to and highlights the tool call with this id once the trajectory
+   * renders — used to return from an agent's transcript to the exact call
+   * that spawned it.
+   */
+  focusToolCallId?: string;
 }
 
 const ACTION_ICONS: Record<ToolActionKind, LucideIcon> = {
@@ -301,16 +321,24 @@ function ToolActionRow({
   item,
   expanded,
   onExpandedChange,
+  launch,
+  onOpenLaunch,
+  spawnFocused,
 }: {
   item: ToolTimelineItem;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
+  launch?: AgentLaunch;
+  onOpenLaunch?: (toolCallId: string) => void;
+  spawnFocused?: boolean;
 }) {
   const action = toolAction(item);
   const Icon = ACTION_ICONS[action.kind];
   return (
     <Disclosure
-      className={`trj-activity trj-action${item.orphaned ? " is-orphaned" : ""}`}
+      className={`trj-activity trj-action${item.orphaned ? " is-orphaned" : ""}${
+        spawnFocused ? " is-spawn-focus" : ""
+      }`}
       summary={
         <>
           <ChevronRight size={13} className="trj-chevron" />
@@ -318,6 +346,23 @@ function ToolActionRow({
           <span className="trj-activity-title" title={action.detail}>
             {action.label}
           </span>
+          {launch && onOpenLaunch ? (
+            <button
+              type="button"
+              className="trj-agent-open"
+              title={`Open agent session — ${launch.label}`}
+              aria-label={`Open agent session — ${launch.label}`}
+              onClick={(event) => {
+                // Keep the click from toggling the surrounding disclosure.
+                event.preventDefault();
+                event.stopPropagation();
+                onOpenLaunch(item.id);
+              }}
+            >
+              Open agent
+              <ArrowUpRight size={11} aria-hidden="true" />
+            </button>
+          ) : null}
           <span className="trj-activity-meta">{action.resultMeta}</span>
         </>
       }
@@ -353,11 +398,17 @@ function ToolCluster({
   itemKey,
   expandedKeys,
   setExpanded,
+  agentLaunches,
+  onOpenAgentLaunch,
+  focusToolCallId,
 }: {
   item: ToolGroupTimelineItem;
   itemKey: string;
   expandedKeys: Set<string>;
   setExpanded: (key: string, expanded: boolean) => void;
+  agentLaunches?: Record<string, AgentLaunch>;
+  onOpenAgentLaunch?: (toolCallId: string) => void;
+  focusToolCallId?: string;
 }) {
   if (item.tools.length === 1) {
     const only = item.tools[0];
@@ -367,6 +418,9 @@ function ToolCluster({
         item={only}
         expanded={expandedKeys.has(rowKey)}
         onExpandedChange={(next) => setExpanded(rowKey, next)}
+        launch={agentLaunches?.[only.id]}
+        onOpenLaunch={onOpenAgentLaunch}
+        spawnFocused={focusToolCallId === only.id}
       />
     );
   }
@@ -395,6 +449,9 @@ function ToolCluster({
                 item={tool}
                 expanded={expandedKeys.has(rowKey)}
                 onExpandedChange={(next) => setExpanded(rowKey, next)}
+                launch={agentLaunches?.[tool.id]}
+                onOpenLaunch={onOpenAgentLaunch}
+                spawnFocused={focusToolCallId === tool.id}
               />
             );
           })}
@@ -476,6 +533,9 @@ function TimelineItemView({
   setExpanded,
   onOpenUrl,
   now,
+  agentLaunches,
+  onOpenAgentLaunch,
+  focusToolCallId,
 }: {
   item: TrajectoryViewItem;
   itemKey: string;
@@ -484,6 +544,9 @@ function TimelineItemView({
   setExpanded: (key: string, expanded: boolean) => void;
   onOpenUrl?: (url: string) => void | Promise<void>;
   now: number;
+  agentLaunches?: Record<string, AgentLaunch>;
+  onOpenAgentLaunch?: (toolCallId: string) => void;
+  focusToolCallId?: string;
 }) {
   if (item.type === "tools") {
     return (
@@ -492,6 +555,9 @@ function TimelineItemView({
         itemKey={itemKey}
         expandedKeys={expandedKeys}
         setExpanded={setExpanded}
+        agentLaunches={agentLaunches}
+        onOpenAgentLaunch={onOpenAgentLaunch}
+        focusToolCallId={focusToolCallId}
       />
     );
   }
@@ -536,6 +602,9 @@ export function TrajectoryRenderer({
   metadataCollapsed = false,
   onMetadataCollapsedChange,
   scrollElement,
+  agentLaunches,
+  onOpenAgentLaunch,
+  focusToolCallId,
 }: TrajectoryRendererProps) {
   const timeline = useMemo(
     () => buildTrajectoryViewTimeline(trajectory.records),
@@ -738,6 +807,57 @@ export function TrajectoryRenderer({
     );
   }, [disclosureScope]);
 
+  // Calls that spawned linked agent sessions are navigation, not noise:
+  // clusters holding them open up front so their "Open agent" affordances
+  // are reachable without excavation. Runs once per session (and when the
+  // launch set changes), so a reader can still collapse them afterwards.
+  useEffect(() => {
+    const launchIds = new Set(Object.keys(agentLaunches ?? {}));
+    if (launchIds.size === 0) return;
+    setExpandedActivityKeys((current) => {
+      let next: Set<string> | undefined;
+      for (const item of timeline) {
+        if (item.type !== "tools" || item.tools.length < 2) continue;
+        if (!item.tools.some((tool) => launchIds.has(tool.id))) continue;
+        const key = `${disclosureScope}:${item.key}`;
+        if ((next ?? current).has(key)) continue;
+        next = next ?? new Set(current);
+        next.add(key);
+      }
+      return next ?? current;
+    });
+  }, [agentLaunches, disclosureScope, timeline]);
+
+  // Returning from an agent's transcript lands the reader on the exact call
+  // that spawned it: open the containing cluster, scroll it into view, and
+  // let the `is-spawn-focus` class mark the row.
+  useEffect(() => {
+    if (!focusToolCallId) return;
+    const index = timeline.findIndex(
+      (item) =>
+        item.type === "tools" &&
+        item.tools.some((tool) => tool.id === focusToolCallId),
+    );
+    if (index < 0) return;
+    const item = timeline[index];
+    if (item.type === "tools" && item.tools.length > 1) {
+      setActivityExpanded(`${disclosureScope}:${item.key}`, true);
+    }
+    const frame = window.requestAnimationFrame(() => {
+      if (virtualized) {
+        timelineVirtualizer.scrollToIndex(index, { align: "center" });
+        return;
+      }
+      timelineRef.current
+        ?.querySelector(".is-spawn-focus")
+        ?.scrollIntoView({ block: "center" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+    // Re-running on every virtualizer tick would fight the reader's own
+    // scrolling; only a new focus target (or a remount) may move the view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [disclosureScope, focusToolCallId, timeline]);
+
   useEffect(() => {
     originalLoadSequence.current += 1;
     setLoadedOriginalTrajectory(originalTrajectory);
@@ -925,6 +1045,9 @@ export function TrajectoryRenderer({
                     setExpanded={setActivityExpanded}
                     onOpenUrl={onOpenUrl}
                     now={timestampNow}
+                    agentLaunches={agentLaunches}
+                    onOpenAgentLaunch={onOpenAgentLaunch}
+                    focusToolCallId={focusToolCallId}
                   />
                 </div>
               );
@@ -941,6 +1064,9 @@ export function TrajectoryRenderer({
                   setExpanded={setActivityExpanded}
                   onOpenUrl={onOpenUrl}
                   now={timestampNow}
+                  agentLaunches={agentLaunches}
+                  onOpenAgentLaunch={onOpenAgentLaunch}
+                  focusToolCallId={focusToolCallId}
                 />
               );
             })}

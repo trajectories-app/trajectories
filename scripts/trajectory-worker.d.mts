@@ -1,14 +1,20 @@
-import type { TrajectoryListing } from "../src/types";
+import type { TrajectoryAgentLink, TrajectoryListing } from "../src/types";
 
 export const SUPPORTED_SOURCES: string[];
 
 export function deepAgentsDependenciesAvailable(python?: string): boolean;
+
+export function subagentLink(
+  source: string,
+  listing: TrajectoryListing,
+): TrajectoryAgentLink | undefined;
 
 export function normalizeListing(
   source: string,
   listing: TrajectoryListing,
 ): Promise<{
   title: string;
+  agent?: TrajectoryAgentLink;
   records: Array<Record<string, unknown>>;
 }>;
 

@@ -1,5 +1,8 @@
 export { TrajectoryRenderer } from "./TrajectoryRenderer";
-export type { TrajectoryRendererProps } from "./TrajectoryRenderer";
+export type {
+  AgentLaunch,
+  TrajectoryRendererProps,
+} from "./TrajectoryRenderer";
 export { TrajectoryMarkdown } from "./TrajectoryMarkdown";
 export {
   buildTrajectoryTimeline,

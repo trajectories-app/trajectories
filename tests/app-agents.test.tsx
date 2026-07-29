@@ -1,0 +1,420 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { JSDOM } from "jsdom";
+import type {
+  LibraryState,
+  SourceLibrary,
+  StoredTrajectory,
+  TrajectorySummary,
+} from "../src/types";
+
+function agentSummary(
+  id: string,
+  title: string,
+  updatedAt: string,
+  agent: NonNullable<TrajectorySummary["agent"]>,
+): TrajectorySummary {
+  return {
+    id,
+    source: "claude-code",
+    path: `/tmp/parent/subagents/agent-${id}.jsonl`,
+    title,
+    updatedAt,
+    model: "claude-test",
+    cwd: "/workspace",
+    agent,
+  };
+}
+
+const parent: TrajectorySummary = {
+  id: "parent",
+  source: "claude-code",
+  path: "/tmp/parent.jsonl",
+  title: "Parent session task",
+  updatedAt: "2026-07-27T12:00:00.000Z",
+  model: "claude-test",
+  cwd: "/workspace",
+};
+const agentOne = agentSummary(
+  "agent-1",
+  "Audit the worker",
+  "2026-07-27T11:10:00.000Z",
+  {
+    parentId: "parent",
+    agentType: "Explore",
+    description: "Audit the worker",
+    toolUseId: "toolu_1",
+  },
+);
+const agentTwo = agentSummary(
+  "agent-2",
+  "Plan the refactor",
+  "2026-07-27T11:40:00.000Z",
+  {
+    parentId: "parent",
+    agentType: "Plan",
+    description: "Plan the refactor",
+    toolUseId: "toolu_2",
+  },
+);
+const orphanAgent = agentSummary(
+  "agent-orphan",
+  "Orphan agent task",
+  "2026-07-27T10:00:00.000Z",
+  { parentId: "deleted-session", agentType: "Explore" },
+);
+const plain: TrajectorySummary = {
+  id: "other",
+  source: "claude-code",
+  path: "/tmp/other.jsonl",
+  title: "Ordinary session",
+  updatedAt: "2026-07-27T09:00:00.000Z",
+  model: "claude-test",
+  cwd: "/workspace",
+};
+
+function detail(summary: TrajectorySummary): StoredTrajectory {
+  if (summary.id === parent.id) {
+    return {
+      ...summary,
+      diagnostics: [],
+      records: [
+        { role: "meta", source: "claude-code", cwd: "/workspace" },
+        {
+          role: "user",
+          content: "Fan the work out to agents.",
+          timestamp: "2026-07-27T11:00:00.000Z",
+        },
+        {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "toolu_1",
+              name: "Task",
+              args: '{"description":"Audit the worker"}',
+            },
+            {
+              id: "toolu_2",
+              name: "Task",
+              args: '{"description":"Plan the refactor"}',
+            },
+          ],
+          timestamp: "2026-07-27T11:05:00.000Z",
+        },
+        {
+          role: "tool",
+          tool_call_id: "toolu_1",
+          content: "Worker audit report.",
+          timestamp: "2026-07-27T11:10:00.000Z",
+        },
+        {
+          role: "tool",
+          tool_call_id: "toolu_2",
+          content: "Refactor plan.",
+          timestamp: "2026-07-27T11:40:00.000Z",
+        },
+        {
+          role: "assistant",
+          content: "Both agents reported back.",
+          timestamp: "2026-07-27T12:00:00.000Z",
+        },
+      ],
+    };
+  }
+  return {
+    ...summary,
+    diagnostics: [],
+    records: [
+      { role: "meta", source: "claude-code", cwd: "/workspace" },
+      {
+        role: "user",
+        content: `${summary.title} instructions.`,
+        timestamp: summary.updatedAt ?? "2026-07-27T11:00:00.000Z",
+      },
+      {
+        role: "assistant",
+        content: "Done.",
+        timestamp: summary.updatedAt ?? "2026-07-27T11:30:00.000Z",
+      },
+    ],
+  };
+}
+
+test("agent sessions nest, link, and navigate between parent and child", async () => {
+  const dom = new JSDOM(
+    "<!doctype html><html><body><div id='root'></div></body></html>",
+    { url: "http://127.0.0.1:1420/", pretendToBeVisual: true },
+  );
+  Object.assign(globalThis, {
+    window: dom.window,
+    document: dom.window.document,
+    HTMLElement: dom.window.HTMLElement,
+    Element: dom.window.Element,
+    Node: dom.window.Node,
+    MutationObserver: dom.window.MutationObserver,
+    getComputedStyle: dom.window.getComputedStyle,
+    IS_REACT_ACT_ENVIRONMENT: true,
+    ResizeObserver: class {
+      callback: ResizeObserverCallback;
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+      }
+      observe(target: Element) {
+        this.callback(
+          [
+            {
+              target,
+              contentRect: target.getBoundingClientRect(),
+            } as ResizeObserverEntry,
+          ],
+          this as unknown as ResizeObserver,
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  });
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: dom.window.navigator,
+  });
+  Object.defineProperty(dom.window, "ResizeObserver", {
+    configurable: true,
+    value: globalThis.ResizeObserver,
+  });
+  Object.defineProperty(dom.window.HTMLElement.prototype, "scrollTo", {
+    configurable: true,
+    value() {},
+  });
+  for (const property of ["clientHeight", "offsetHeight"]) {
+    Object.defineProperty(dom.window.HTMLElement.prototype, property, {
+      configurable: true,
+      get: () => 600,
+    });
+  }
+  for (const property of ["clientWidth", "offsetWidth"]) {
+    Object.defineProperty(dom.window.HTMLElement.prototype, property, {
+      configurable: true,
+      get: () => 800,
+    });
+  }
+  Object.defineProperty(
+    dom.window.HTMLElement.prototype,
+    "getBoundingClientRect",
+    {
+      configurable: true,
+      value: () => ({
+        x: 0,
+        y: 0,
+        top: 0,
+        right: 800,
+        bottom: 600,
+        left: 0,
+        width: 800,
+        height: 600,
+        toJSON: () => ({}),
+      }),
+    },
+  );
+
+  const summaries = [parent, agentOne, agentTwo, orphanAgent, plain];
+  const claudeLibrary: SourceLibrary = {
+    source: "claude-code",
+    trajectories: summaries,
+    syncedAt: "2026-07-27T12:00:00.000Z",
+    complete: true,
+  };
+  const library: LibraryState = {
+    version: 2,
+    firstLaunch: false,
+    sources: { "claude-code": claudeLibrary },
+  };
+
+  const [{ default: App }, { backend }, testing] = await Promise.all([
+    import("../src/App"),
+    import("../src/lib/backend"),
+    import("@testing-library/react"),
+  ]);
+  backend.loadLibrary = async () => structuredClone(library);
+  backend.loadTrajectory = async (_source, id) => {
+    const summary = summaries.find((item) => item.id === id);
+    return summary ? detail(summary) : null;
+  };
+  backend.searchTrajectories = async (_source, query) =>
+    summaries
+      .filter((item) =>
+        JSON.stringify(item).toLowerCase().includes(query.toLowerCase()),
+      )
+      .map((item) => item.id);
+  backend.loadOriginalTrajectory = async () => null;
+  backend.originalTrajectoryAvailable = async () => false;
+  backend.syncSource = async (source): Promise<SourceLibrary> =>
+    source === "claude-code"
+      ? structuredClone(claudeLibrary)
+      : { source, trajectories: [], complete: true };
+
+  const view = testing.render(<App />);
+  try {
+    await testing.screen.findByRole("heading", { name: parent.title });
+
+    // Agents start collapsed beneath their parent: the parent advertises
+    // them, the rows themselves stay out of the list.
+    const parentRow = testing.screen.getByRole("button", {
+      name: /^Parent session task/,
+    });
+    assert.match(
+      parentRow.querySelector(".session-row-facts")?.textContent ?? "",
+      /2 agents/,
+    );
+    assert.ok(parentRow.classList.contains("has-agents"));
+    assert.equal(
+      testing.screen.queryByRole("button", { name: /^Audit the worker/ }),
+      null,
+    );
+
+    // Orphaned agents (parent filtered out or deleted) stay visible as
+    // ordinary rows, still labeled as agents.
+    const orphanRow = testing.screen.getByRole("button", {
+      name: /^Orphan agent task/,
+    });
+    assert.ok(!orphanRow.classList.contains("is-agent"));
+    assert.match(
+      orphanRow.querySelector(".session-agent-fact")?.textContent ?? "",
+      /Explore/,
+    );
+
+    // The diary header counts only top-level sessions, and the source chip
+    // counts only sessions a person started.
+    assert.equal(
+      dom.window.document.querySelector(".session-day-count")?.textContent,
+      "3",
+    );
+    assert.equal(
+      dom.window.document
+        .querySelector(
+          '.session-chip[title="Anthropic Claude Code JSONL sessions"]',
+        )
+        ?.querySelector(".session-chip-count")?.textContent,
+      "2",
+    );
+
+    // Expanding shows the agents indented, in launch order.
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", {
+        name: "Show 2 agent sessions of Parent session task",
+      }),
+    );
+    const auditRow = await testing.screen.findByRole("button", {
+      name: /^Audit the worker/,
+    });
+    const planRow = testing.screen.getByRole("button", {
+      name: /^Plan the refactor/,
+    });
+    assert.ok(auditRow.classList.contains("is-agent"));
+    assert.ok(planRow.classList.contains("is-agent"));
+    assert.ok(
+      auditRow
+        .closest(".session-virtual-item")!
+        .compareDocumentPosition(planRow.closest(".session-virtual-item")!) &
+        dom.window.Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+
+    // Keyboard stepping walks into the expanded group.
+    parentRow.focus();
+    assert.equal(
+      testing.fireEvent.keyDown(parentRow, { key: "ArrowDown" }),
+      false,
+    );
+    await testing.screen.findByRole("heading", { name: "Audit the worker" });
+
+    // Collapsing while an agent is selected hands the selection back to the
+    // parent instead of hiding it.
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", {
+        name: "Hide 2 agent sessions of Parent session task",
+      }),
+    );
+    await testing.screen.findByRole("heading", { name: parent.title });
+    await testing.waitFor(() =>
+      assert.equal(
+        testing.screen.queryByRole("button", { name: /^Audit the worker/ }),
+        null,
+      ),
+    );
+
+    // The parent transcript links each spawning Task call to its agent, and
+    // opening one selects the agent (auto-expanding its group).
+    const openAudit = await testing.screen.findByRole("button", {
+      name: "Open agent session — Audit the worker",
+    });
+    testing.fireEvent.click(openAudit);
+    await testing.screen.findByRole("heading", { name: "Audit the worker" });
+    assert.ok(
+      testing.screen
+        .getByRole("button", { name: /^Audit the worker/ })
+        .classList.contains("is-agent"),
+    );
+
+    // The agent transcript points back to its parent, landing on the exact
+    // call that spawned it.
+    const backButton = testing.screen.getByRole("button", {
+      name: "Parent session",
+    });
+    assert.match(backButton.title, /at the call that launched this agent/);
+    testing.fireEvent.click(backButton);
+    await testing.screen.findByRole("heading", { name: parent.title });
+    await testing.waitFor(() => {
+      const focused = dom.window.document.querySelector(".is-spawn-focus");
+      assert.ok(focused, "the spawning tool call should be highlighted");
+      assert.match(focused.textContent ?? "", /Audit the worker/);
+    });
+
+    // Searching flattens the hierarchy so matches never hide inside a
+    // collapsed group; agents keep their labeling.
+    const search = testing.screen.getByRole("searchbox", {
+      name: "Search sessions",
+    });
+    testing.fireEvent.change(search, { target: { value: "toolu_1" } });
+    const searchedAgent = await testing.screen.findByRole("button", {
+      name: /^Audit the worker/,
+    });
+    assert.ok(!searchedAgent.classList.contains("is-agent"));
+    assert.ok(searchedAgent.querySelector(".session-agent-fact"));
+    testing.fireEvent.change(search, { target: { value: "" } });
+    await testing.screen.findByRole("button", {
+      name: /^Parent session task/,
+    });
+
+    // A starred agent pins with the other starred sessions instead of
+    // nesting, and leaves its parent's count.
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", {
+        name: "Show 2 agent sessions of Parent session task",
+      }),
+    );
+    testing.fireEvent.click(
+      await testing.screen.findByRole("button", {
+        name: "Star Plan the refactor",
+      }),
+    );
+    await testing.screen.findByRole("button", {
+      name: "Unstar Plan the refactor",
+    });
+    const starredRow = testing.screen.getByRole("button", {
+      name: /^Plan the refactor/,
+    });
+    assert.ok(!starredRow.classList.contains("is-agent"));
+    const firstRow = dom.window.document.querySelector(".session-row");
+    assert.match(firstRow?.textContent ?? "", /^Plan the refactor/);
+    assert.match(
+      testing.screen
+        .getByRole("button", { name: /^Parent session task/ })
+        .querySelector(".session-row-facts")?.textContent ?? "",
+      /1 agent(?!s)/,
+    );
+  } finally {
+    view.unmount();
+    dom.window.close();
+  }
+});

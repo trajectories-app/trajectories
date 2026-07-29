@@ -251,6 +251,120 @@ function emptyTrajectory(
   };
 }
 
+/**
+ * A Claude Code session that fanned work out to two subagents, plus the two
+ * agent transcripts linked back to it — the demo for hierarchy navigation.
+ */
+const claudeParentTrajectory: StoredTrajectory = {
+  id: "session-fan-out",
+  source: "claude-code",
+  path: "/Users/example/.claude/projects/-Users-example-Code-trajectories/session-fan-out.jsonl",
+  title: "Audit the sync pipeline with subagents",
+  updatedAt: "2026-07-27T16:30:00.000Z",
+  model: "claude-opus-4-8",
+  cwd: "/Users/example/Code/trajectories",
+  diagnostics: [],
+  records: [
+    {
+      role: "meta",
+      source: "claude-code",
+      cwd: "/Users/example/Code/trajectories",
+      model: "claude-opus-4-8",
+    },
+    {
+      role: "user",
+      content:
+        "Audit the sync pipeline. Fan the read-only research out to agents.",
+      timestamp: "2026-07-27T16:00:00.000Z",
+    },
+    {
+      role: "assistant",
+      content: null,
+      tool_calls: [
+        {
+          id: "toolu_demo_worker",
+          name: "Task",
+          args: JSON.stringify({
+            subagent_type: "Explore",
+            description: "Audit the worker normalization",
+            prompt: "Read scripts/trajectory-worker.mjs and report risks.",
+          }),
+        },
+        {
+          id: "toolu_demo_cache",
+          name: "Task",
+          args: JSON.stringify({
+            subagent_type: "Explore",
+            description: "Audit the SQLite cache",
+            prompt: "Read src-tauri/src/lib.rs and report risks.",
+          }),
+        },
+      ],
+      timestamp: "2026-07-27T16:00:10.000Z",
+    },
+    {
+      role: "tool",
+      tool_call_id: "toolu_demo_worker",
+      content: "Worker audit: fingerprints skip unchanged transcripts; fine.",
+      timestamp: "2026-07-27T16:10:00.000Z",
+    },
+    {
+      role: "tool",
+      tool_call_id: "toolu_demo_cache",
+      content: "Cache audit: refreshes commit atomically per source; fine.",
+      timestamp: "2026-07-27T16:12:00.000Z",
+    },
+    {
+      role: "assistant",
+      content:
+        "Both agents came back clean. The pipeline holds up: unchanged transcripts are skipped by fingerprint and refreshes commit atomically.",
+      timestamp: "2026-07-27T16:30:00.000Z",
+    },
+  ],
+};
+
+function demoAgentTrajectory(
+  id: string,
+  toolUseId: string,
+  description: string,
+  updatedAt: string,
+): StoredTrajectory {
+  return {
+    id,
+    source: "claude-code",
+    path: `/Users/example/.claude/projects/-Users-example-Code-trajectories/session-fan-out/subagents/agent-${id}.jsonl`,
+    title: description,
+    updatedAt,
+    model: "claude-opus-4-8",
+    cwd: "/Users/example/Code/trajectories",
+    agent: {
+      parentId: "session-fan-out",
+      agentType: "Explore",
+      description,
+      toolUseId,
+    },
+    diagnostics: [],
+    records: [
+      {
+        role: "meta",
+        source: "claude-code",
+        cwd: "/Users/example/Code/trajectories",
+        model: "claude-opus-4-8",
+      },
+      {
+        role: "user",
+        content: `${description}: read the code and report risks.`,
+        timestamp: "2026-07-27T16:00:12.000Z",
+      },
+      {
+        role: "assistant",
+        content: "Reviewed the code path; no correctness risks found.",
+        timestamp: updatedAt,
+      },
+    ],
+  };
+}
+
 export const demoLibrary: LibraryState = {
   version: 2,
   firstLaunch: false,
@@ -284,6 +398,19 @@ export const demoLibrary: LibraryState = {
       syncedAt: "2026-07-27T17:45:00.000Z",
       complete: true,
       trajectories: [
+        claudeParentTrajectory,
+        demoAgentTrajectory(
+          "worker-audit",
+          "toolu_demo_worker",
+          "Audit the worker normalization",
+          "2026-07-27T16:10:00.000Z",
+        ),
+        demoAgentTrajectory(
+          "cache-audit",
+          "toolu_demo_cache",
+          "Audit the SQLite cache",
+          "2026-07-27T16:12:00.000Z",
+        ),
         simpleTrajectory(
           "claude-code",
           "agent-a81d",

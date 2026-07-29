@@ -33,7 +33,7 @@ const NEW_WINDOW_MENU_ID: &str = "new-window";
 static NEXT_WINDOW_ID: AtomicU64 = AtomicU64::new(1);
 // Keep this aligned with trajectory-worker.mjs so migrated entries and worker
 // listings share one invalidation boundary.
-const NORMALIZER_CACHE_VERSION: u8 = 4;
+const NORMALIZER_CACHE_VERSION: u8 = 5;
 
 #[derive(Debug, thiserror::Error)]
 enum AppError {
@@ -71,6 +71,11 @@ struct TrajectorySummary {
     model: Option<String>,
     cwd: Option<String>,
     git_branch: Option<String>,
+    /// Subagent linkage as produced by the worker: `{ parentId, agentType?,
+    /// description?, toolUseId? }`. Passed through opaquely so the UI owns
+    /// the shape.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent: Option<Value>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -231,7 +236,7 @@ fn initialize_database(path: &Path) -> Result<(), AppError> {
     }
     let connection = open_connection(path)?;
     let schema_version: u32 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if !matches!(schema_version, 0 | 2) {
+    if !matches!(schema_version, 0 | 2 | 3) {
         return Err(AppError::Message(format!(
             "Unsupported trajectory cache schema version {schema_version}"
         )));
@@ -261,6 +266,7 @@ fn initialize_database(path: &Path) -> Result<(), AppError> {
           fingerprint TEXT,
           trajectory_json TEXT NOT NULL,
           search_text TEXT NOT NULL,
+          agent_json TEXT,
           PRIMARY KEY (source, id)
         );
         CREATE INDEX IF NOT EXISTS trajectories_source_order
@@ -271,20 +277,32 @@ fn initialize_database(path: &Path) -> Result<(), AppError> {
           content='',
           contentless_delete=1
         );
-        PRAGMA user_version = 2;
         ",
     )?;
+    // Version 2 caches predate subagent linkage; add the column in place so
+    // an existing library survives the upgrade untouched. The column check
+    // keeps a half-applied upgrade re-runnable.
+    if !column_exists(&connection, "trajectories", "agent_json")? {
+        connection.execute("ALTER TABLE trajectories ADD COLUMN agent_json TEXT", [])?;
+    }
+    connection.execute_batch("PRAGMA user_version = 3;")?;
     connection.prepare(
         "
         SELECT source, id, ordinal, path, updated_at, title, size_bytes,
                sync_error, model, cwd, git_branch, fingerprint,
-               trajectory_json, search_text
+               trajectory_json, search_text, agent_json
         FROM trajectories
         LIMIT 0
         ",
     )?;
     connection.prepare("SELECT rowid FROM trajectory_search LIMIT 0")?;
     Ok(())
+}
+
+fn column_exists(connection: &Connection, table: &str, column: &str) -> Result<bool, AppError> {
+    let mut statement = connection.prepare(&format!("PRAGMA table_info({table})"))?;
+    let mut names = statement.query_map([], |row| row.get::<_, String>(1))?;
+    Ok(names.any(|name| name.as_deref().is_ok_and(|name| name == column)))
 }
 
 fn open_connection(path: &Path) -> Result<Connection, AppError> {
@@ -372,7 +390,8 @@ fn load_source_library(connection: &Connection, source: &str) -> Result<SourceLi
     let (synced_at, complete, error) = source_row.unwrap_or((None, false, None));
     let mut statement = connection.prepare(
         "
-        SELECT id, path, updated_at, title, size_bytes, sync_error, model, cwd, git_branch
+        SELECT id, path, updated_at, title, size_bytes, sync_error, model, cwd, git_branch,
+               agent_json
         FROM trajectories
         WHERE source = ?1
         ORDER BY ordinal ASC, updated_at DESC, id ASC
@@ -381,6 +400,7 @@ fn load_source_library(connection: &Connection, source: &str) -> Result<SourceLi
     let trajectories = statement
         .query_map([source], |row| {
             let size_bytes = row.get::<_, Option<i64>>(4)?;
+            let agent_json = row.get::<_, Option<String>>(9)?;
             Ok(TrajectorySummary {
                 id: row.get(0)?,
                 source: source.to_owned(),
@@ -392,6 +412,7 @@ fn load_source_library(connection: &Connection, source: &str) -> Result<SourceLi
                 model: row.get(6)?,
                 cwd: row.get(7)?,
                 git_branch: row.get(8)?,
+                agent: agent_json.and_then(|value| serde_json::from_str(&value).ok()),
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -1025,6 +1046,11 @@ fn upsert_trajectory(
     }
     validate_trajectory_value(trajectory)?;
     let json = serde_json::to_string(trajectory)?;
+    let agent_json = summary
+        .agent
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()?;
     let summary_search_text = [
         Some(summary.id.as_str()),
         summary.path.as_deref(),
@@ -1034,6 +1060,16 @@ fn upsert_trajectory(
         summary.model.as_deref(),
         summary.cwd.as_deref(),
         summary.git_branch.as_deref(),
+        summary
+            .agent
+            .as_ref()
+            .and_then(|agent| agent.get("agentType"))
+            .and_then(Value::as_str),
+        summary
+            .agent
+            .as_ref()
+            .and_then(|agent| agent.get("description"))
+            .and_then(Value::as_str),
     ]
     .into_iter()
     .flatten()
@@ -1051,9 +1087,10 @@ fn upsert_trajectory(
         "
         INSERT INTO trajectories(
           source, id, ordinal, path, updated_at, title, size_bytes, sync_error,
-          model, cwd, git_branch, fingerprint, trajectory_json, search_text
+          model, cwd, git_branch, fingerprint, trajectory_json, search_text,
+          agent_json
         )
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
         ON CONFLICT(source, id) DO UPDATE SET
           ordinal = excluded.ordinal,
           path = excluded.path,
@@ -1066,7 +1103,8 @@ fn upsert_trajectory(
           git_branch = excluded.git_branch,
           fingerprint = excluded.fingerprint,
           trajectory_json = excluded.trajectory_json,
-          search_text = excluded.search_text
+          search_text = excluded.search_text,
+          agent_json = excluded.agent_json
         ",
         params![
             source,
@@ -1084,7 +1122,8 @@ fn upsert_trajectory(
             summary.git_branch,
             fingerprint,
             json,
-            stored_search_text
+            stored_search_text,
+            agent_json
         ],
     )?;
     let row_id = transaction.query_row(
@@ -1122,12 +1161,21 @@ fn trajectory_summary(trajectory: &Value) -> Result<TrajectorySummary, AppError>
         model: meta.and_then(|value| optional_string(value, "model")),
         cwd: meta.and_then(|value| optional_string(value, "cwd")),
         git_branch: meta.and_then(|value| optional_string(value, "git_branch")),
+        agent: trajectory.get("agent").cloned(),
     })
 }
 
 fn validate_trajectory_value(trajectory: &Value) -> Result<(), AppError> {
     let id = required_string(trajectory, "id")?;
     required_string(trajectory, "source")?;
+    if let Some(agent) = trajectory.get("agent") {
+        if !agent.is_object() {
+            return Err(AppError::Message(format!(
+                "Trajectory {id:?} has a non-object agent link"
+            )));
+        }
+        required_string(agent, "parentId")?;
+    }
     let records = trajectory
         .get("records")
         .and_then(Value::as_array)
@@ -1596,6 +1644,131 @@ mod tests {
             )
             .unwrap();
         assert_eq!(serde_json::from_str::<Value>(&loaded).unwrap(), trajectory);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn stores_and_reloads_subagent_links_on_summaries() {
+        let root = temporary_directory("agent-links");
+        fs::create_dir_all(&root).unwrap();
+        let store =
+            LibraryStore::open(root.join("library.sqlite"), root.join("library.json")).unwrap();
+        let mut agent = sample_trajectory("agent-child", "agent transcript");
+        agent["source"] = Value::String("claude-code".into());
+        agent["records"][0]["source"] = Value::String("claude-code".into());
+        agent["agent"] = serde_json::json!({
+            "parentId": "parent-session",
+            "agentType": "Explore",
+            "description": "Audit the cache layer",
+            "toolUseId": "toolu_123"
+        });
+        let mut connection = store.connection().unwrap();
+        let transaction = connection.transaction().unwrap();
+        upsert_trajectory(&transaction, "claude-code", &agent, 0, None, "body").unwrap();
+        upsert_source(&transaction, "claude-code", None, true, None).unwrap();
+        transaction.commit().unwrap();
+
+        let state = load_library_state(&store).unwrap();
+        let summary = &state.sources.get("claude-code").unwrap().trajectories[0];
+        let link = summary.agent.as_ref().unwrap();
+        assert_eq!(
+            link.get("parentId").and_then(Value::as_str),
+            Some("parent-session")
+        );
+        assert_eq!(
+            link.get("agentType").and_then(Value::as_str),
+            Some("Explore")
+        );
+        // The launch metadata joins the search corpus so "explore" or the
+        // description find the agent session.
+        assert_eq!(
+            search_trajectory_ids(&store, "claude-code", "audit the cache").unwrap(),
+            vec!["agent-child"]
+        );
+
+        let malformed = {
+            let mut value = sample_trajectory("bad-agent", "content");
+            value["agent"] = serde_json::json!({ "agentType": "Explore" });
+            value
+        };
+        let mut connection = store.connection().unwrap();
+        let transaction = connection.transaction().unwrap();
+        assert!(
+            upsert_trajectory(&transaction, "codex", &malformed, 1, None, "body")
+                .unwrap_err()
+                .to_string()
+                .contains("parentId")
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn upgrades_a_version_2_cache_in_place_without_losing_rows() {
+        let root = temporary_directory("schema-upgrade");
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("library.sqlite");
+        let connection = open_connection(&path).unwrap();
+        connection
+            .execute_batch(
+                "
+                CREATE TABLE sources (
+                  source TEXT PRIMARY KEY,
+                  synced_at TEXT,
+                  complete INTEGER NOT NULL DEFAULT 0,
+                  error TEXT
+                );
+                CREATE TABLE trajectories (
+                  source TEXT NOT NULL,
+                  id TEXT NOT NULL,
+                  ordinal INTEGER NOT NULL,
+                  path TEXT,
+                  updated_at TEXT,
+                  title TEXT,
+                  size_bytes INTEGER,
+                  sync_error TEXT,
+                  model TEXT,
+                  cwd TEXT,
+                  git_branch TEXT,
+                  fingerprint TEXT,
+                  trajectory_json TEXT NOT NULL,
+                  search_text TEXT NOT NULL,
+                  PRIMARY KEY (source, id)
+                );
+                CREATE VIRTUAL TABLE trajectory_search USING fts5(
+                  body,
+                  tokenize='trigram',
+                  content='',
+                  contentless_delete=1
+                );
+                INSERT INTO sources(source, synced_at, complete)
+                  VALUES ('codex', '2026-07-27T00:00:00.000Z', 1);
+                INSERT INTO trajectories(
+                  source, id, ordinal, trajectory_json, search_text
+                ) VALUES ('codex', 'kept', 0, '{}', 'kept body');
+                PRAGMA user_version = 2;
+                ",
+            )
+            .unwrap();
+        drop(connection);
+
+        let store = LibraryStore::open(path.clone(), root.join("library.json")).unwrap();
+        assert!(
+            store.warning.is_none(),
+            "upgrade must not discard the cache"
+        );
+        assert_eq!(store.trajectory_count().unwrap(), 1);
+        let state = load_library_state(&store).unwrap();
+        let summary = &state.sources.get("codex").unwrap().trajectories[0];
+        assert_eq!(summary.id, "kept");
+        assert!(summary.agent.is_none());
+        let version: u32 = store
+            .connection()
+            .unwrap()
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 3);
+        // Reopening an already-upgraded cache is a no-op.
+        assert!(LibraryStore::open(path, root.join("library.json")).is_ok());
         fs::remove_dir_all(root).unwrap();
     }
 
