@@ -35,7 +35,7 @@ const FILE_SOURCES = new Set([
 ]);
 // Bump this alongside Rust's migration fingerprint whenever normalization
 // behavior changes and unchanged native transcripts need to be reprocessed.
-const NORMALIZER_CACHE_VERSION = 4;
+const NORMALIZER_CACHE_VERSION = 7;
 const DEEP_AGENTS_DEPENDENCY_PROBE = [
   "from langchain_core.messages import AIMessage, HumanMessage, ToolMessage",
   "from langgraph.checkpoint.sqlite import SqliteSaver",
@@ -74,6 +74,53 @@ export async function discoverSource(source, limit) {
   return items;
 }
 
+/**
+ * Claude Code stores subagent transcripts beside their parent session at
+ * `<project>/<parentSessionId>/subagents/agent-<id>.jsonl`, with a
+ * `agent-<id>.meta.json` sidecar describing how the agent was launched.
+ * Everything here is best-effort: a missing or malformed sidecar still yields
+ * the parent link, and non-subagent paths yield nothing.
+ */
+export function subagentLink(source, listing) {
+  if (source !== "claude-code" || !listing.path) return undefined;
+  const segments = listing.path.split(/[\\/]/);
+  const filename = segments.at(-1) ?? "";
+  const subagentsIndex = segments.lastIndexOf("subagents");
+  if (
+    subagentsIndex < 1 ||
+    !filename.startsWith("agent-") ||
+    !filename.endsWith(".jsonl")
+  ) {
+    return undefined;
+  }
+  const link = { parentId: segments[subagentsIndex - 1] };
+  // Workflow runs nest their agents one directory deeper:
+  // `subagents/workflows/<runId>/agent-*.jsonl`.
+  if (
+    segments[subagentsIndex + 1] === "workflows" &&
+    segments.length > subagentsIndex + 3
+  ) {
+    link.workflowRunId = segments[subagentsIndex + 2];
+  }
+  try {
+    const meta = JSON.parse(
+      readFileSync(listing.path.replace(/\.jsonl$/, ".meta.json"), "utf8"),
+    );
+    for (const key of ["agentType", "description", "toolUseId"]) {
+      if (typeof meta?.[key] === "string" && meta[key]) link[key] = meta[key];
+    }
+    // Agents spawned by other agents (spawnDepth ≥ 2) name their true
+    // spawner; their toolUseId points into that agent's transcript, not the
+    // session's. Prefer it over the path-derived session id.
+    if (typeof meta?.parentAgentId === "string" && meta.parentAgentId) {
+      link.parentId = meta.parentAgentId;
+    }
+  } catch {
+    // The sidecar is optional; the path alone still identifies the parent.
+  }
+  return link;
+}
+
 export async function normalizeListing(source, listing) {
   let result;
   if (source === "deepagents") {
@@ -86,10 +133,17 @@ export async function normalizeListing(source, listing) {
     result = normalizeTranscript({ source, transcript });
   }
 
+  const agent = subagentLink(source, listing);
   return {
     ...listing,
     source,
-    title: listing.title || deriveTitle(result.records, listing.id),
+    // An agent's launch description names the task better than its first
+    // user message, which usually opens with injected context.
+    title:
+      listing.title ||
+      agent?.description ||
+      deriveTitle(result.records, listing.id),
+    ...(agent ? { agent } : {}),
     records: result.records,
     diagnostics: result.diagnostics,
   };
@@ -173,10 +227,12 @@ export async function streamSource(
         listing,
       );
     } catch (error) {
+      const agent = subagentLink(source, listing);
       trajectory = {
         ...listing,
         source,
-        title: listing.title || listing.id,
+        title: listing.title || agent?.description || listing.id,
+        ...(agent ? { agent } : {}),
         records: [{ role: "meta", source }],
         diagnostics: [],
         syncError: errorMessage(error),
@@ -218,6 +274,9 @@ function trajectorySearchText(trajectory) {
     trajectory.id,
     trajectory.title,
     trajectory.path,
+    trajectory.agent?.agentType,
+    trajectory.agent?.description,
+    trajectory.agent?.workflowRunId,
     ...trajectory.records.flatMap((record) => {
       if (record.role === "meta") {
         return [record.cwd, record.git_branch, record.model];

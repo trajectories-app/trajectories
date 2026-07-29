@@ -11,6 +11,7 @@ import {
   deriveTitle,
   normalizeListing,
   streamSource,
+  subagentLink,
 } from "../scripts/trajectory-worker.mjs";
 
 test("worker catalog covers every Trajectory listing source", () => {
@@ -79,6 +80,133 @@ test("normalizes a listed Codex rollout and derives its title", async () => {
   } finally {
     rmSync(root, { recursive: true });
   }
+});
+
+test("links Claude Code subagent transcripts to their spawning session", async () => {
+  const root = mkdtempSync(join(tmpdir(), "trajectories-subagents-"));
+  const subagentsDir = join(
+    root,
+    "projects",
+    "-Users-example-code",
+    "parent-session-uuid",
+    "subagents",
+  );
+  mkdirSync(subagentsDir, { recursive: true });
+  const path = join(subagentsDir, "agent-abc123.jsonl");
+  writeFileSync(
+    path,
+    [
+      {
+        type: "user",
+        isSidechain: true,
+        agentId: "abc123",
+        sessionId: "parent-session-uuid",
+        uuid: "u1",
+        timestamp: "2026-07-27T00:00:00.000Z",
+        cwd: "/Users/example/code",
+        message: { role: "user", content: "Audit the cache layer" },
+      },
+      {
+        type: "assistant",
+        isSidechain: true,
+        agentId: "abc123",
+        parentUuid: "u1",
+        uuid: "a1",
+        timestamp: "2026-07-27T00:00:05.000Z",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "Audit complete." }],
+        },
+      },
+    ]
+      .map((line) => JSON.stringify(line))
+      .join("\n"),
+  );
+  writeFileSync(
+    join(subagentsDir, "agent-abc123.meta.json"),
+    JSON.stringify({
+      agentType: "Explore",
+      description: "Audit the cache layer",
+      toolUseId: "toolu_01",
+      spawnDepth: 1,
+    }),
+  );
+
+  try {
+    const trajectory = await normalizeListing("claude-code", {
+      id: "abc123",
+      path,
+    });
+    assert.deepEqual(trajectory.agent, {
+      parentId: "parent-session-uuid",
+      agentType: "Explore",
+      description: "Audit the cache layer",
+      toolUseId: "toolu_01",
+    });
+    // The launch description names the agent better than its injected prompt.
+    assert.equal(trajectory.title, "Audit the cache layer");
+    assert.equal(trajectory.records.at(-1)?.role, "assistant");
+
+    // Agents spawned by other agents name their true spawner, which wins
+    // over the path-derived session id.
+    writeFileSync(
+      join(subagentsDir, "agent-abc123.meta.json"),
+      JSON.stringify({
+        agentType: "Explore",
+        toolUseId: "toolu_02",
+        parentAgentId: "a999spawner",
+        spawnDepth: 2,
+      }),
+    );
+    const nested = await normalizeListing("claude-code", {
+      id: "abc123",
+      path,
+    });
+    assert.deepEqual(nested.agent, {
+      parentId: "a999spawner",
+      agentType: "Explore",
+      toolUseId: "toolu_02",
+    });
+
+    // A missing sidecar still links the agent to its parent by path.
+    rmSync(join(subagentsDir, "agent-abc123.meta.json"));
+    const bare = await normalizeListing("claude-code", { id: "abc123", path });
+    assert.deepEqual(bare.agent, { parentId: "parent-session-uuid" });
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+});
+
+test("only agent transcripts under subagents/ get an agent link", () => {
+  assert.equal(
+    subagentLink("claude-code", {
+      id: "session",
+      path: "/store/projects/proj/session.jsonl",
+    }),
+    undefined,
+  );
+  assert.equal(
+    subagentLink("claude-code", {
+      id: "journal",
+      path: "/store/projects/proj/session/subagents/journal.jsonl",
+    }),
+    undefined,
+  );
+  assert.equal(
+    subagentLink("codex", {
+      id: "x",
+      path: "/store/session/subagents/agent-x.jsonl",
+    }),
+    undefined,
+  );
+  // Workflow-run agents carry the run id from their extra path segment.
+  assert.deepEqual(
+    subagentLink("claude-code", {
+      id: "x",
+      path: "/store/projects/proj/session-1/subagents/workflows/wf_run-1/agent-x.jsonl",
+    }),
+    { parentId: "session-1", workflowRunId: "wf_run-1" },
+  );
 });
 
 test("title derivation skips injected context and leading image markers", () => {
@@ -284,7 +412,7 @@ test("streams only changed trajectories and reports discovery failures as incomp
     sizeBytes: 12,
   };
   const fingerprint = JSON.stringify([
-    4,
+    7,
     listing.path,
     listing.updatedAt,
     listing.sizeBytes,

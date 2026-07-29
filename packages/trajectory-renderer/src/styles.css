@@ -352,6 +352,62 @@ details[open] > summary .trj-chevron {
   font-size: var(--trj-caption-font-size);
 }
 
+/* Tool calls that spawned a linked agent session */
+
+.trj-agent-open {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border: 1px solid var(--trj-line);
+  border-radius: 99px;
+  color: var(--trj-muted);
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--trj-caption-font-size);
+  line-height: 1.6;
+  cursor: pointer;
+  transition:
+    color var(--trj-motion-fast) ease,
+    border-color var(--trj-motion-fast) ease,
+    background var(--trj-motion-fast) ease;
+}
+
+.trj-agent-open:hover {
+  color: var(--trj-soft);
+  border-color: var(--trj-accent);
+  background: var(--trj-hover-surface);
+}
+
+.trj-agent-open:focus-visible {
+  outline: 2px solid var(--trj-accent);
+  outline-offset: 1px;
+}
+
+.trj-action.is-spawn-focus {
+  border-color: var(--trj-accent);
+  animation: trj-spawn-focus-settle 1.8s ease-out both;
+}
+
+@keyframes trj-spawn-focus-settle {
+  0%,
+  40% {
+    background: color-mix(in srgb, var(--trj-accent) 14%, transparent);
+  }
+  100% {
+    background: color-mix(in srgb, var(--trj-accent) 5%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trj-action.is-spawn-focus {
+    animation: none;
+    background: color-mix(in srgb, var(--trj-accent) 5%, transparent);
+  }
+}
+
 .trj-payload,
 .trj-reasoning-body {
   margin: 3px 8px 8px var(--trj-detail-indent);

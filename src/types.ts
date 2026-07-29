@@ -56,12 +56,31 @@ export interface ToolRecord {
 
 export type NormalizedRecord = MetaRecord | ConversationRecord | ToolRecord;
 
+/**
+ * Present on sessions that were spawned as a subagent of another session in
+ * the same source. `parentId` names the spawning session; `toolUseId` names
+ * the tool call inside the parent transcript that launched this agent.
+ */
+export interface TrajectoryAgentLink {
+  /**
+   * The session — or, for agents spawned by other agents, the agent —
+   * whose transcript contains the call that launched this one.
+   */
+  parentId: string;
+  agentType?: string;
+  description?: string;
+  toolUseId?: string;
+  /** For agents spawned by a Workflow run: the run directory's id. */
+  workflowRunId?: string;
+}
+
 export interface TrajectorySummary extends TrajectoryListing {
   source: TrajectorySource;
   syncError?: string;
   model?: string;
   cwd?: string;
   gitBranch?: string;
+  agent?: TrajectoryAgentLink;
 }
 
 export interface StoredTrajectory extends TrajectorySummary {

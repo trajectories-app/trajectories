@@ -2677,7 +2677,7 @@ var FILE_SOURCES = /* @__PURE__ */ new Set([
   "openclaw",
   "pi"
 ]);
-var NORMALIZER_CACHE_VERSION = 4;
+var NORMALIZER_CACHE_VERSION = 7;
 var DEEP_AGENTS_DEPENDENCY_PROBE = [
   "from langchain_core.messages import AIMessage, HumanMessage, ToolMessage",
   "from langgraph.checkpoint.sqlite import SqliteSaver",
@@ -2707,6 +2707,32 @@ async function discoverSource(source, limit) {
   } while (cursor);
   return items;
 }
+function subagentLink(source, listing) {
+  if (source !== "claude-code" || !listing.path) return void 0;
+  const segments = listing.path.split(/[\\/]/);
+  const filename = segments.at(-1) ?? "";
+  const subagentsIndex = segments.lastIndexOf("subagents");
+  if (subagentsIndex < 1 || !filename.startsWith("agent-") || !filename.endsWith(".jsonl")) {
+    return void 0;
+  }
+  const link = { parentId: segments[subagentsIndex - 1] };
+  if (segments[subagentsIndex + 1] === "workflows" && segments.length > subagentsIndex + 3) {
+    link.workflowRunId = segments[subagentsIndex + 2];
+  }
+  try {
+    const meta = JSON.parse(
+      readFileSync(listing.path.replace(/\.jsonl$/, ".meta.json"), "utf8")
+    );
+    for (const key of ["agentType", "description", "toolUseId"]) {
+      if (typeof meta?.[key] === "string" && meta[key]) link[key] = meta[key];
+    }
+    if (typeof meta?.parentAgentId === "string" && meta.parentAgentId) {
+      link.parentId = meta.parentAgentId;
+    }
+  } catch {
+  }
+  return link;
+}
 async function normalizeListing(source, listing) {
   let result;
   if (source === "deepagents") {
@@ -2718,10 +2744,14 @@ async function normalizeListing(source, listing) {
     const transcript = loadTranscript(source, listing);
     result = normalizeTranscript({ source, transcript });
   }
+  const agent = subagentLink(source, listing);
   return {
     ...listing,
     source,
-    title: listing.title || deriveTitle(result.records, listing.id),
+    // An agent's launch description names the task better than its first
+    // user message, which usually opens with injected context.
+    title: listing.title || agent?.description || deriveTitle(result.records, listing.id),
+    ...agent ? { agent } : {},
     records: result.records,
     diagnostics: result.diagnostics
   };
@@ -2792,10 +2822,12 @@ async function streamSource(source, limit, known, emit, dependencies = (
         listing
       );
     } catch (error) {
+      const agent = subagentLink(source, listing);
       trajectory = {
         ...listing,
         source,
-        title: listing.title || listing.id,
+        title: listing.title || agent?.description || listing.id,
+        ...agent ? { agent } : {},
         records: [{ role: "meta", source }],
         diagnostics: [],
         syncError: errorMessage(error)
@@ -2834,6 +2866,9 @@ function trajectorySearchText(trajectory) {
     trajectory.id,
     trajectory.title,
     trajectory.path,
+    trajectory.agent?.agentType,
+    trajectory.agent?.description,
+    trajectory.agent?.workflowRunId,
     ...trajectory.records.flatMap((record) => {
       if (record.role === "meta") {
         return [record.cwd, record.git_branch, record.model];
@@ -3075,5 +3110,6 @@ export {
   exportHermesSession,
   normalizeListing,
   streamSource,
+  subagentLink,
   syncSource
 };

@@ -1,9 +1,14 @@
 import {
   ArrowUp,
+  Bot,
   Check,
+  ChevronDown,
   ChevronLeft,
+  ChevronRight,
   Copy,
+  CornerUpLeft,
   Ellipsis,
+  EyeOff,
   Info,
   LineSquiggle,
   List,
@@ -14,6 +19,7 @@ import {
   Search,
   Star,
   Sun,
+  Workflow,
   X,
 } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -44,6 +50,24 @@ import {
   parseSessionQuery,
   projectName,
 } from "./lib/searchQuery";
+import {
+  agentCallTargets,
+  agentTypeLabel,
+  workflowCallId,
+} from "./lib/agentLinks";
+import {
+  HIDDEN_PROJECTS_KEY,
+  isHiddenTrajectory,
+  loadHiddenProjects,
+  normalizeProjectPath,
+  projectPathLabel,
+  saveHiddenProjects,
+} from "./lib/hiddenProjects";
+import {
+  agentGroupKey,
+  arrangeSessionTree,
+  type SessionTreeEntry,
+} from "./lib/sessionTree";
 import {
   loadSmartLists,
   newSmartListId,
@@ -85,6 +109,7 @@ const COMPACT_CONTENT_PANE_MIN_WIDTH = 340;
 const PANE_RESIZE_STEP = 12;
 const SESSION_ROW_HEIGHT = 53;
 const DAY_HEADER_HEIGHT = 31;
+const WORKFLOW_HEADER_HEIGHT = 25;
 // Diary grouping: a separator per day for the last week, then one per month.
 const DAY_GROUP_WINDOW_DAYS = 7;
 // The floating "Back to top" pill stays out of the way until the reader is
@@ -112,7 +137,8 @@ const ARROW_SHORTCUT_EXEMPT_TARGETS = [
 
 type SessionListRow =
   | { kind: "header"; id: string; label: string; count: number }
-  | { kind: "session"; trajectory: TrajectorySummary; filteredIndex: number };
+  | { kind: "workflow"; id: string; runId: string; count: number }
+  | { kind: "session"; entry: SessionTreeEntry; filteredIndex: number };
 
 function diaryGroupFor(updatedAt: string | undefined): {
   id: string;
@@ -428,6 +454,10 @@ export default function App() {
   const [resizingPane, setResizingPane] = useState(false);
   const [showUnusedAgents, setShowUnusedAgents] = useState(false);
   const [showEmpties, setShowEmpties] = useState(false);
+  const [hiddenProjects, setHiddenProjects] = useState<string[]>(
+    loadHiddenProjects,
+  );
+  const [showHiddenProjects, setShowHiddenProjects] = useState(false);
   const [libraryMenuOpen, setLibraryMenuOpen] = useState(false);
   const libraryMenuRef = useRef<HTMLDivElement>(null);
   const [inspectorOpen, setInspectorOpen] = useState(initialInspectorOpen);
@@ -464,18 +494,33 @@ export default function App() {
   >(undefined);
   const sessionSearchRef = useRef<HTMLInputElement>(null);
   const [listScrolledDown, setListScrolledDown] = useState(false);
+  const [expandedAgentGroups, setExpandedAgentGroups] = useState<Set<string>>(
+    () => new Set(),
+  );
+  // Returning from an agent lands on the exact call that spawned it: the
+  // renderer scrolls to and highlights this tool call once the parent loads.
+  // Workflow agents carry their run id instead — the launching call is only
+  // identifiable from the loaded parent transcript.
+  const [pendingSpawnFocus, setPendingSpawnFocus] = useState<{
+    key: string;
+    toolCallId?: string;
+    workflowRunId?: string;
+  } | null>(null);
 
   useEffect(() => {
-    const syncStarredState = (event: StorageEvent) => {
+    const syncSharedState = (event: StorageEvent) => {
       if (
         event.key === STARRED_TRAJECTORIES_KEY ||
         event.key === null
       ) {
         setStarred(loadStarredTrajectories());
       }
+      if (event.key === HIDDEN_PROJECTS_KEY || event.key === null) {
+        setHiddenProjects(loadHiddenProjects());
+      }
     };
-    window.addEventListener("storage", syncStarredState);
-    return () => window.removeEventListener("storage", syncStarredState);
+    window.addEventListener("storage", syncSharedState);
+    return () => window.removeEventListener("storage", syncSharedState);
   }, []);
 
   const resizeSessionPane = useCallback((width: number) => {
@@ -642,6 +687,15 @@ export default function App() {
     () => new Set(starred.map(trajectoryRefKey)),
     [starred],
   );
+  // Sessions from hidden projects (and everything beneath those
+  // directories) stay out of every list until temporarily revealed.
+  const projectVisible = useCallback(
+    (trajectory: TrajectorySummary) =>
+      showHiddenProjects ||
+      hiddenProjects.length === 0 ||
+      !isHiddenTrajectory(trajectory, hiddenProjects),
+    [hiddenProjects, showHiddenProjects],
+  );
   const allTrajectories = useMemo(() => {
     if (!library) return [];
     return SOURCES.flatMap(
@@ -652,18 +706,24 @@ export default function App() {
   }, [library]);
   const starredTrajectories = useMemo(
     () =>
-      allTrajectories.filter((trajectory) =>
-        starredKeys.has(trajectoryRefKey(trajectory)),
+      allTrajectories.filter(
+        (trajectory) =>
+          starredKeys.has(trajectoryRefKey(trajectory)) &&
+          projectVisible(trajectory),
       ),
-    [allTrajectories, starredKeys],
+    [allTrajectories, projectVisible, starredKeys],
   );
   const visibleSources = useMemo(
     () =>
       SOURCES.filter((item) => {
         if (showUnusedAgents) return true;
-        return (library?.sources[item.id]?.trajectories.length ?? 0) > 0;
+        return (
+          (library?.sources[item.id]?.trajectories ?? []).filter(
+            projectVisible,
+          ).length > 0
+        );
       }),
-    [library, showUnusedAgents],
+    [library, projectVisible, showUnusedAgents],
   );
   const viewKey: SourceView = showingAll
     ? "all"
@@ -688,7 +748,7 @@ export default function App() {
   const normalizedText = parsedQuery.text.toLowerCase();
   const queryActive = query.trim().length > 0;
   const matching = useMemo(() => {
-    let list = trajectories;
+    let list = trajectories.filter(projectVisible);
     if (hasStructuredFilters(parsedQuery)) {
       list = list.filter((trajectory) =>
         matchesStructuredFilters(trajectory, parsedQuery),
@@ -706,8 +766,18 @@ export default function App() {
       );
     }
     return list;
-  }, [normalizedText, parsedQuery, searchResult, trajectories, viewKey]);
-  const filtered = useMemo(() => {
+  }, [
+    normalizedText,
+    parsedQuery,
+    projectVisible,
+    searchResult,
+    trajectories,
+    viewKey,
+  ]);
+  // Nesting turns off while searching or in the starred view so no match or
+  // starred session can hide inside a collapsed agent group.
+  const nestingActive = !showingStarred && !queryActive;
+  const arrangedInput = useMemo(() => {
     const visible = showingStarred || showEmpties
       ? matching
       : matching.filter((trajectory) => !isEmptyTrajectory(trajectory));
@@ -722,13 +792,81 @@ export default function App() {
     : showingStarred
       ? selectedStarredKey
       : selectedIds[source];
-  const selectedSummary =
-    filtered.find((trajectory) =>
-      showingAggregate
-        ? trajectoryRefKey(trajectory) === selectedKey
-        : trajectory.id === selectedKey,
-    ) ??
-    filtered[0];
+  const selectedResolved = useMemo(
+    () =>
+      arrangedInput.find((trajectory) =>
+        showingAggregate
+          ? trajectoryRefKey(trajectory) === selectedKey
+          : trajectory.id === selectedKey,
+      ),
+    [arrangedInput, selectedKey, showingAggregate],
+  );
+  const arrangedByKey = useMemo(
+    () =>
+      new Map(
+        arrangedInput.map((trajectory) => [
+          trajectoryRefKey(trajectory),
+          trajectory,
+        ]),
+      ),
+    [arrangedInput],
+  );
+  // The chain of collapse-groups above an agent: its spawner, the spawner's
+  // spawner, and so on up to the top-level session (cycle-guarded).
+  const ancestorGroupKeys = useCallback(
+    (trajectory: TrajectorySummary) => {
+      const keys: string[] = [];
+      const seen = new Set([trajectoryRefKey(trajectory)]);
+      let current: TrajectorySummary | undefined = trajectory;
+      while (current?.agent) {
+        const groupKey = agentGroupKey(current);
+        if (groupKey === undefined || seen.has(groupKey)) break;
+        keys.push(groupKey);
+        seen.add(groupKey);
+        current = arrangedByKey.get(groupKey);
+      }
+      return keys;
+    },
+    [arrangedByKey],
+  );
+  // Selecting an agent implies seeing it: every group above it reads as
+  // expanded for as long as the selection stays inside, without touching
+  // the stored set.
+  const effectiveExpandedGroups = useMemo(() => {
+    const selectedGroups =
+      nestingActive && selectedResolved
+        ? ancestorGroupKeys(selectedResolved)
+        : [];
+    if (selectedGroups.every((group) => expandedAgentGroups.has(group))) {
+      return expandedAgentGroups;
+    }
+    const next = new Set(expandedAgentGroups);
+    for (const group of selectedGroups) next.add(group);
+    return next;
+  }, [
+    ancestorGroupKeys,
+    expandedAgentGroups,
+    nestingActive,
+    selectedResolved,
+  ]);
+  const sessionTree = useMemo(
+    () =>
+      arrangeSessionTree(arrangedInput, {
+        nest: nestingActive,
+        starredKeys,
+        expandedGroups: effectiveExpandedGroups,
+      }),
+    [arrangedInput, effectiveExpandedGroups, nestingActive, starredKeys],
+  );
+  const displayEntries = useMemo(
+    () => sessionTree.filter((entry) => entry.visible),
+    [sessionTree],
+  );
+  const filtered = useMemo(
+    () => displayEntries.map((entry) => entry.trajectory),
+    [displayEntries],
+  );
+  const selectedSummary = selectedResolved ?? filtered[0];
   const sourceInfo = showingAll
     ? ALL_SOURCE
     : showingStarred
@@ -749,28 +887,57 @@ export default function App() {
     const rowIndexes: number[] = [];
     let openGroupId: string | undefined;
     let openHeader: Extract<SessionListRow, { kind: "header" }> | undefined;
-    filtered.forEach((trajectory, filteredIndex) => {
-      const pinned =
-        !showingStarred && starredKeys.has(trajectoryRefKey(trajectory));
-      const group = pinned
-        ? { id: "starred", label: "Starred" }
-        : diaryGroupFor(trajectory.updatedAt);
-      if (group.id !== openGroupId) {
-        openGroupId = group.id;
-        openHeader = {
-          kind: "header",
-          id: group.id,
-          label: group.label,
-          count: 0,
-        };
-        rows.push(openHeader);
+    let openRunId: string | undefined;
+    displayEntries.forEach((entry, filteredIndex) => {
+      // Nested agents follow their parent's group and stay out of its count.
+      if (entry.depth === 0) {
+        openRunId = undefined;
+        const trajectory = entry.trajectory;
+        const pinned =
+          !showingStarred && starredKeys.has(trajectoryRefKey(trajectory));
+        const group = pinned
+          ? { id: "starred", label: "Starred" }
+          : diaryGroupFor(trajectory.updatedAt);
+        if (group.id !== openGroupId) {
+          openGroupId = group.id;
+          openHeader = {
+            kind: "header",
+            id: group.id,
+            label: group.label,
+            count: 0,
+          };
+          rows.push(openHeader);
+        }
+        if (openHeader) openHeader.count += 1;
+      } else if (entry.workflowRunId !== openRunId) {
+        // A run label opens each contiguous stretch of one workflow's
+        // agents inside the parent's group.
+        openRunId = entry.workflowRunId;
+        if (openRunId !== undefined) {
+          let count = 0;
+          for (
+            let index = filteredIndex;
+            displayEntries[index] !== undefined &&
+            displayEntries[index].depth !== 0 &&
+            displayEntries[index].groupKey === entry.groupKey &&
+            displayEntries[index].workflowRunId === openRunId;
+            index += 1
+          ) {
+            count += 1;
+          }
+          rows.push({
+            kind: "workflow",
+            id: `${entry.groupKey}:${openRunId}:${rows.length}`,
+            runId: openRunId,
+            count,
+          });
+        }
       }
-      if (openHeader) openHeader.count += 1;
       rowIndexes[filteredIndex] = rows.length;
-      rows.push({ kind: "session", trajectory, filteredIndex });
+      rows.push({ kind: "session", entry, filteredIndex });
     });
     return { listRows: rows, sessionRowIndexes: rowIndexes };
-  }, [filtered, showingStarred, starredKeys]);
+  }, [displayEntries, showingStarred, starredKeys]);
   // Jump targets land with their date separator visible above them.
   const rowIndexWithHeader = (filteredIndex: number) => {
     const rowIndex = sessionRowIndexes[filteredIndex] ?? 0;
@@ -780,9 +947,9 @@ export default function App() {
     (index: number) => {
       const row = listRows[index];
       if (!row) return `${viewKey}:${index}`;
-      return row.kind === "header"
-        ? `${viewKey}:header:${row.id}`
-        : `${viewKey}:${trajectoryRefKey(row.trajectory)}`;
+      if (row.kind === "header") return `${viewKey}:header:${row.id}`;
+      if (row.kind === "workflow") return `${viewKey}:workflow:${row.id}`;
+      return `${viewKey}:${trajectoryRefKey(row.entry.trajectory)}`;
     },
     [listRows, viewKey],
   );
@@ -796,7 +963,9 @@ export default function App() {
     estimateSize: (index) =>
       listRows[index]?.kind === "header"
         ? DAY_HEADER_HEIGHT
-        : SESSION_ROW_HEIGHT,
+        : listRows[index]?.kind === "workflow"
+          ? WORKFLOW_HEADER_HEIGHT
+          : SESSION_ROW_HEIGHT,
     getItemKey: sessionItemKey,
     getScrollElement: getSessionScrollElement,
     overscan: 8,
@@ -1277,6 +1446,148 @@ export default function App() {
     });
   };
 
+  const toggleAgentGroup = (parentKey: string) => {
+    // Re-arranging the list must not scroll away from the toggled row.
+    skipNextSessionAutoScroll.current = true;
+    const expanded = effectiveExpandedGroups.has(parentKey);
+    if (expanded) {
+      // Collapsing a group holding the selected agent — at any depth —
+      // would strand the selection out of sight; hand it to the collapsed
+      // row instead.
+      if (
+        nestingActive &&
+        selectedResolved &&
+        ancestorGroupKeys(selectedResolved).includes(parentKey)
+      ) {
+        const parent = arrangedByKey.get(parentKey);
+        if (parent) selectTrajectory(parent);
+      }
+      setExpandedAgentGroups((current) => {
+        if (!current.has(parentKey)) return current;
+        const next = new Set(current);
+        next.delete(parentKey);
+        return next;
+      });
+    } else {
+      setExpandedAgentGroups((current) => new Set(current).add(parentKey));
+    }
+  };
+
+  // Brings any known session into view and selects it, leaving views or
+  // filters that cannot show it. Used by the command palette and by the
+  // parent ⇄ agent navigation links.
+  const revealSession = useCallback(
+    (session: Pick<TrajectorySummary, "source" | "id">) => {
+      const key = trajectoryRefKey(session);
+      if (showingStarred && !starredKeys.has(key)) {
+        setViewMode("source");
+        setSource(session.source);
+      } else if (!showingAggregate && session.source !== source) {
+        setSource(session.source);
+      }
+      // An active search filter could hide the chosen session, which would
+      // silently select the first visible row instead.
+      setQuery("");
+      setSelectedIds((current) => ({
+        ...current,
+        [session.source]: session.id,
+      }));
+      setSelectedAllKey(key);
+      if (starredKeys.has(key)) setSelectedStarredKey(key);
+      setSessionsVisible(true);
+    },
+    [showingAggregate, showingStarred, source, starredKeys],
+  );
+
+  const hideProject = (cwd: string) => {
+    const path = normalizeProjectPath(cwd);
+    if (hiddenProjects.includes(path)) return;
+    const next = [...hiddenProjects, path];
+    setHiddenProjects(next);
+    saveHiddenProjects(next);
+  };
+  const unhideProject = (path: string) => {
+    const next = hiddenProjects.filter((entry) => entry !== path);
+    setHiddenProjects(next);
+    saveHiddenProjects(next);
+    // The reveal toggle has nothing left to reveal.
+    if (next.length === 0) setShowHiddenProjects(false);
+  };
+
+  const selectedAgentChildren = useMemo(() => {
+    if (!selectedSummary) return [];
+    const key = trajectoryRefKey(selectedSummary);
+    return allTrajectories.filter(
+      (trajectory) => agentGroupKey(trajectory) === key,
+    );
+  }, [allTrajectories, selectedSummary]);
+  // Every call site that references an agent links to it: the spawning Task
+  // call and any follow-up SendMessage calls addressed to the agent's id.
+  const selectedAgentCallTargets = useMemo(
+    () =>
+      agentCallTargets(selectedTrajectory?.records, selectedAgentChildren),
+    [selectedAgentChildren, selectedTrajectory],
+  );
+  const selectedAgentLaunches = useMemo(() => {
+    const launches: Record<string, { label: string }> = {};
+    for (const [toolCallId, { label }] of selectedAgentCallTargets) {
+      launches[toolCallId] = { label };
+    }
+    return launches;
+  }, [selectedAgentCallTargets]);
+  const openAgentLaunch = useCallback(
+    (toolCallId: string) => {
+      const child = selectedAgentCallTargets.get(toolCallId);
+      if (child) revealSession(child.target);
+    },
+    [revealSession, selectedAgentCallTargets],
+  );
+
+  const selectedParentSummary = useMemo(() => {
+    const agent = selectedSummary?.agent;
+    if (!agent) return undefined;
+    return allTrajectories.find(
+      (trajectory) =>
+        trajectory.source === selectedSummary.source &&
+        trajectory.id === agent.parentId,
+    );
+  }, [allTrajectories, selectedSummary]);
+  const returnToParent = () => {
+    if (!selectedParentSummary) return;
+    const agent = selectedSummary?.agent;
+    if (agent?.toolUseId || agent?.workflowRunId) {
+      setPendingSpawnFocus({
+        key: trajectoryRefKey(selectedParentSummary),
+        toolCallId: agent.toolUseId,
+        workflowRunId: agent.workflowRunId,
+      });
+    }
+    revealSession(selectedParentSummary);
+  };
+
+  useEffect(() => {
+    if (
+      pendingSpawnFocus &&
+      (!selectedSummary ||
+        trajectoryRefKey(selectedSummary) !== pendingSpawnFocus.key)
+    ) {
+      setPendingSpawnFocus(null);
+    }
+  }, [pendingSpawnFocus, selectedSummary]);
+  const spawnFocusToolCallId = useMemo(() => {
+    if (!pendingSpawnFocus || !selectedTrajectory) return undefined;
+    if (pendingSpawnFocus.key !== trajectoryRefKey(selectedTrajectory)) {
+      return undefined;
+    }
+    if (pendingSpawnFocus.toolCallId) return pendingSpawnFocus.toolCallId;
+    return pendingSpawnFocus.workflowRunId !== undefined
+      ? workflowCallId(
+          selectedTrajectory.records,
+          pendingSpawnFocus.workflowRunId,
+        )
+      : undefined;
+  }, [pendingSpawnFocus, selectedTrajectory]);
+
   const focusSessionRow = (index: number) => {
     const row = sessionListRef.current?.querySelector<HTMLButtonElement>(
       `.session-row[data-session-index="${index}"]`,
@@ -1462,7 +1773,9 @@ export default function App() {
     return SOURCES.flatMap((item) => {
       const summaries = library.sources[item.id]?.trajectories ?? [];
       return summaries
-        .filter((summary) => !isEmptyTrajectory(summary))
+        .filter(
+          (summary) => !isEmptyTrajectory(summary) && projectVisible(summary),
+        )
         .map((summary) => ({
           source: item.id,
           id: summary.id,
@@ -1481,7 +1794,7 @@ export default function App() {
         (right.updatedAt ?? "").localeCompare(left.updatedAt ?? "")
       );
     });
-  }, [library, starredKeys]);
+  }, [library, projectVisible, starredKeys]);
 
   const paletteActions: PaletteAction[] = (() => {
     const actions: PaletteAction[] = [
@@ -1527,11 +1840,34 @@ export default function App() {
         run: () => setShowUnusedAgents((value) => !value),
       },
     );
+    if (
+      selectedSummary?.cwd &&
+      !isHiddenTrajectory(selectedSummary, hiddenProjects)
+    ) {
+      const cwd = selectedSummary.cwd;
+      actions.push({
+        id: "hide-project",
+        label: `Hide project ${projectName(selectedSummary)}`,
+        run: () => hideProject(cwd),
+      });
+    }
     if (selectedTrajectory) {
       actions.push({
         id: "copy-json",
         label: "Copy session as JSON",
         run: () => void copyTrajectory(),
+      });
+    }
+    if (selectedSummary?.path) {
+      const path = selectedSummary.path;
+      actions.push({
+        id: "copy-path",
+        label: "Copy transcript file path",
+        run: () => {
+          void navigator.clipboard?.writeText(path).catch(() => {
+            // The path stays visible in the Inspector when copying fails.
+          });
+        },
       });
     }
     if (canReveal) {
@@ -1744,6 +2080,77 @@ export default function App() {
                           Show unused agents
                         </span>
                       </label>
+                      {selectedSummary?.cwd &&
+                      !isHiddenTrajectory(selectedSummary, hiddenProjects) ? (
+                        <>
+                          <div
+                            className="library-menu-separator"
+                            role="presentation"
+                          />
+                          <button
+                            type="button"
+                            className="library-menu-action"
+                            title={`Hide every session under ${selectedSummary.cwd}`}
+                            onClick={() => {
+                              setLibraryMenuOpen(false);
+                              hideProject(selectedSummary.cwd!);
+                            }}
+                          >
+                            <EyeOff size={12} />
+                            Hide project {selectedProject}
+                          </button>
+                        </>
+                      ) : null}
+                      {hiddenProjects.length ? (
+                        <>
+                          <div
+                            className="library-menu-separator"
+                            role="presentation"
+                          />
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={showHiddenProjects}
+                              onChange={(event) =>
+                                setShowHiddenProjects(event.target.checked)
+                              }
+                            />
+                            <span
+                              className="source-option-checkbox"
+                              aria-hidden="true"
+                            />
+                            <span className="source-option-label">
+                              Show hidden projects
+                            </span>
+                          </label>
+                          <div
+                            className="hidden-project-list"
+                            role="group"
+                            aria-label="Hidden projects"
+                          >
+                            {hiddenProjects.map((path) => (
+                              <div
+                                key={path}
+                                className="hidden-project-row"
+                                title={path}
+                              >
+                                <span className="hidden-project-name">
+                                  {projectPathLabel(path)}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="hidden-project-remove"
+                                  aria-label={`Unhide project ${projectPathLabel(path)}`}
+                                  title="Unhide project"
+                                  onClick={() => unhideProject(path)}
+                                >
+                                  <X size={10} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </>
+                      ) : null}
                     </div>
                   ) : null}
                   <button
@@ -1808,8 +2215,14 @@ export default function App() {
                 </button>
               ) : null}
               {visibleSources.map((item) => {
-                const conversationCount =
-                  library?.sources[item.id]?.trajectories.length ?? 0;
+                // Agent sessions ride along with their parents; the chip
+                // counts the visible sessions a person actually started.
+                const conversationCount = (
+                  library?.sources[item.id]?.trajectories ?? []
+                ).filter(
+                  (trajectory) =>
+                    !trajectory.agent && projectVisible(trajectory),
+                ).length;
                 const active =
                   !showingAggregate &&
                   item.id === source &&
@@ -2037,7 +2450,41 @@ export default function App() {
                         </div>
                       );
                     }
-                    const trajectory = row.trajectory;
+                    if (row.kind === "workflow") {
+                      return (
+                        <div
+                          key={virtualRow.key}
+                          className="session-virtual-item"
+                          data-index={virtualRow.index}
+                          role="presentation"
+                          style={{
+                            height: virtualRow.size,
+                            transform: `translateY(${virtualRow.start}px)`,
+                          }}
+                        >
+                          <div
+                            className="session-run-header"
+                            title={`Workflow run ${row.runId}`}
+                          >
+                            <Workflow size={10} aria-hidden="true" />
+                            <span className="session-run-name">
+                              Workflow{" "}
+                              <span className="session-run-id">
+                                {row.runId.replace(/^wf_/, "")}
+                              </span>
+                            </span>
+                            <span
+                              className="session-day-count"
+                              aria-hidden="true"
+                            >
+                              {row.count.toLocaleString()}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    }
+                    const entry = row.entry;
+                    const trajectory = entry.trajectory;
                     const active =
                       selectedSummary !== undefined &&
                       trajectoryRefKey(trajectory) ===
@@ -2049,6 +2496,11 @@ export default function App() {
                     const model = cleanModelName(trajectory.model);
                     const project = projectName(trajectory);
                     const rowSourceInfo = sourceDefinition(trajectory.source);
+                    const agentToggleLabel = `${
+                      entry.expanded ? "Hide" : "Show"
+                    } ${entry.agentCount} agent session${
+                      entry.agentCount === 1 ? "" : "s"
+                    } of ${trajectoryTitle(trajectory)}`;
                     return (
                       <div
                         key={virtualRow.key}
@@ -2057,15 +2509,20 @@ export default function App() {
                         role="listitem"
                         aria-posinset={row.filteredIndex + 1}
                         aria-setsize={filtered.length}
-                        style={{
-                          height: virtualRow.size,
-                          transform: `translateY(${virtualRow.start}px)`,
-                        }}
+                        style={
+                          {
+                            height: virtualRow.size,
+                            transform: `translateY(${virtualRow.start}px)`,
+                            "--agent-depth": entry.depth,
+                          } as CSSProperties
+                        }
                       >
                         <button
                           className={`session-row ${
                             trajectory.syncError ? "has-sync-error" : ""
-                          } ${active ? "selected" : ""}`}
+                          } ${active ? "selected" : ""}${
+                            entry.depth > 0 ? " is-agent" : ""
+                          }${entry.agentCount > 0 ? " has-agents" : ""}`}
                           data-session-index={row.filteredIndex}
                           aria-current={active ? "true" : undefined}
                           onClick={() => selectTrajectory(trajectory)}
@@ -2100,11 +2557,22 @@ export default function App() {
                             <span className="session-row-facts">
                               <DotSeparated>
                                 {[
+                                  trajectory.agent ? (
+                                    <span className="session-agent-fact">
+                                      <Bot size={10} aria-hidden="true" />
+                                      {agentTypeLabel(trajectory.agent)}
+                                    </span>
+                                  ) : null,
                                   showingStarred
                                     ? rowSourceInfo.label
                                     : null,
                                   project,
                                   model,
+                                  entry.agentCount > 0
+                                    ? `${entry.agentCount} agent${
+                                        entry.agentCount === 1 ? "" : "s"
+                                      }`
+                                    : null,
                                   trajectory.syncError && !empty
                                     ? "Couldn't read"
                                     : null,
@@ -2116,6 +2584,25 @@ export default function App() {
                             </time>
                           </span>
                         </button>
+                        {entry.agentCount > 0 ? (
+                          <button
+                            type="button"
+                            className="row-agent-toggle"
+                            aria-expanded={entry.expanded}
+                            aria-label={agentToggleLabel}
+                            title={agentToggleLabel}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              toggleAgentGroup(trajectoryRefKey(trajectory));
+                            }}
+                          >
+                            {entry.expanded ? (
+                              <ChevronDown size={12} />
+                            ) : (
+                              <ChevronRight size={12} />
+                            )}
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           className={`row-star${
@@ -2242,6 +2729,12 @@ export default function App() {
                         <DotSeparated>
                           {stats
                             ? [
+                                selectedSummary.agent ? (
+                                  <span className="content-agent-fact">
+                                    <Bot size={11} aria-hidden="true" />
+                                    {agentTypeLabel(selectedSummary.agent)}
+                                  </span>
+                                ) : null,
                                 selectedProject,
                                 selectedModel ? (
                                   <span title={selectedSummary.model}>
@@ -2273,6 +2766,22 @@ export default function App() {
                       </p>
                     </div>
                   </div>
+                  {selectedSummary.agent && selectedParentSummary ? (
+                    <button
+                      type="button"
+                      className="parent-return"
+                      title={`Back to ${trajectoryTitle(selectedParentSummary)}${
+                        selectedSummary.agent.toolUseId ||
+                        selectedSummary.agent.workflowRunId
+                          ? ", at the call that launched this agent"
+                          : ""
+                      }`}
+                      onClick={returnToParent}
+                    >
+                      <CornerUpLeft size={12} aria-hidden="true" />
+                      Parent session
+                    </button>
+                  ) : null}
                   <button
                     className={`icon-button${
                       copyStatus === "error" ? " copy-error" : ""
@@ -2325,6 +2834,13 @@ export default function App() {
                       assistantLabel={selectedSourceInfo.label}
                       chrome="minimal"
                       onOpenUrl={RUNNING_IN_TAURI ? openUrl : undefined}
+                      agentLaunches={
+                        Object.keys(selectedAgentLaunches).length
+                          ? selectedAgentLaunches
+                          : undefined
+                      }
+                      onOpenAgentLaunch={openAgentLaunch}
+                      focusToolCallId={spawnFocusToolCallId}
                       scrollElement={
                         showingWelcome || trajectoryFindOpen
                           ? undefined
@@ -2394,21 +2910,7 @@ export default function App() {
             });
           },
         })}
-        onOpenSession={(session) => {
-          // An active search filter could hide the chosen session, which
-          // would silently select the first visible row instead.
-          if (!showingAggregate && session.source === source) {
-            setQuery("");
-          } else {
-            setSource(session.source);
-          }
-          setViewMode("source");
-          setSessionsVisible(true);
-          setSelectedIds((current) => ({
-            ...current,
-            [session.source]: session.id,
-          }));
-        }}
+        onOpenSession={revealSession}
         onClose={() => setPaletteOpen(false)}
       />
     </div>

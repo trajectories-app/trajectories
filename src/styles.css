@@ -486,6 +486,61 @@ button:disabled {
   background: var(--hover);
 }
 
+/* Hidden projects live in the library menu: quiet rows with an unhide
+   affordance, beneath the reveal toggle. */
+.hidden-project-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.hidden-project-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 3px 28px;
+  border-radius: 6px;
+  color: var(--subtle);
+  font-size: 12px;
+}
+
+.hidden-project-row:hover {
+  color: var(--soft);
+  background: var(--hover);
+}
+
+.hidden-project-name {
+  overflow: hidden;
+  min-width: 0;
+  flex: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hidden-project-remove {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.hidden-project-remove:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.hidden-project-remove:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
 .library-menu-separator {
   height: 1px;
   margin: 4px 3px;
@@ -967,6 +1022,104 @@ button:disabled {
   color: var(--subtle);
 }
 
+/* Agent hierarchy: spawners grow a chevron gutter, their agents indent one
+   16px step per level beneath them along a guide line, so an agent's own
+   agents (spawnDepth ≥ 2) read as a deeper branch. */
+.session-row.is-agent {
+  position: relative;
+  padding-left: calc(10px + var(--agent-depth, 1) * 16px);
+}
+
+.session-row.has-agents {
+  position: relative;
+  padding-left: calc(10px + (var(--agent-depth, 0) + 1) * 16px);
+}
+
+.session-row.is-agent::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: calc(13px + (var(--agent-depth, 1) - 1) * 16px);
+  width: 1px;
+  background: var(--line-strong);
+}
+
+.session-row.is-agent .session-row-title {
+  font-weight: 500;
+}
+
+.session-agent-fact,
+.content-agent-fact {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.session-agent-fact svg,
+.content-agent-fact svg {
+  flex: 0 0 auto;
+  transform: translateY(1px);
+}
+
+/* One workflow run's agents open under a quiet labeled divider, indented
+   with the agent rows they introduce. */
+.session-run-header {
+  display: flex;
+  height: 100%;
+  align-items: flex-end;
+  gap: 5px;
+  padding: 0 10px 3px 27px;
+  color: var(--muted);
+  font-size: var(--caption-font-size);
+  font-weight: 600;
+}
+
+.session-run-header svg {
+  flex: 0 0 auto;
+  transform: translateY(-2px);
+}
+
+.session-run-name {
+  overflow: hidden;
+  min-width: 0;
+  flex: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-run-id {
+  color: var(--subtle);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.row-agent-toggle {
+  position: absolute;
+  top: 9px;
+  left: calc(4px + var(--agent-depth, 0) * 16px);
+  display: grid;
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.row-agent-toggle:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.row-agent-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
 /* Row starring surfaces on hover and remains visible when active. */
 .row-star {
   position: absolute;
@@ -1179,6 +1332,34 @@ button:disabled {
 .content-stats .dot-separated-item {
   display: inline;
   white-space: nowrap;
+}
+
+/* Agent transcripts link back to the session that spawned them. */
+.parent-return {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 99px;
+  color: var(--soft);
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--meta-line-font-size);
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.parent-return:hover {
+  color: var(--text);
+  border-color: var(--accent);
+  background: var(--hover);
+}
+
+.parent-return:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .trajectory-find {
@@ -1439,6 +1620,31 @@ button:disabled {
   font-size: 12px;
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+/* The transcript's on-disk location: the full path, selectable and
+   copyable, so it can be pasted into a terminal or editor. */
+.inspector-path code {
+  display: block;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 10.5px;
+  line-height: 1.5;
+  word-break: break-all;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+
+.inspector-path-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+.inspector-path-meta small {
+  margin-top: 0;
 }
 
 .inspector-value small {

@@ -251,6 +251,153 @@ function emptyTrajectory(
   };
 }
 
+/**
+ * A Claude Code session that fanned work out to two subagents, plus the two
+ * agent transcripts linked back to it — the demo for hierarchy navigation.
+ */
+const claudeParentTrajectory: StoredTrajectory = {
+  id: "session-fan-out",
+  source: "claude-code",
+  path: "/Users/example/.claude/projects/-Users-example-Code-trajectories/session-fan-out.jsonl",
+  title: "Audit the sync pipeline with subagents",
+  updatedAt: "2026-07-27T16:30:00.000Z",
+  model: "claude-opus-4-8",
+  cwd: "/Users/example/Code/trajectories",
+  diagnostics: [],
+  records: [
+    {
+      role: "meta",
+      source: "claude-code",
+      cwd: "/Users/example/Code/trajectories",
+      model: "claude-opus-4-8",
+    },
+    {
+      role: "user",
+      content:
+        "Audit the sync pipeline. Fan the read-only research out to agents.",
+      timestamp: "2026-07-27T16:00:00.000Z",
+    },
+    {
+      role: "assistant",
+      content: null,
+      tool_calls: [
+        {
+          id: "toolu_demo_worker",
+          name: "Task",
+          args: JSON.stringify({
+            subagent_type: "Explore",
+            description: "Audit the worker normalization",
+            prompt: "Read scripts/trajectory-worker.mjs and report risks.",
+          }),
+        },
+        {
+          id: "toolu_demo_cache",
+          name: "Task",
+          args: JSON.stringify({
+            subagent_type: "Explore",
+            description: "Audit the SQLite cache",
+            prompt: "Read src-tauri/src/lib.rs and report risks.",
+          }),
+        },
+      ],
+      timestamp: "2026-07-27T16:00:10.000Z",
+    },
+    {
+      role: "tool",
+      tool_call_id: "toolu_demo_worker",
+      content: "Worker audit: fingerprints skip unchanged transcripts; fine.",
+      timestamp: "2026-07-27T16:10:00.000Z",
+    },
+    {
+      role: "tool",
+      tool_call_id: "toolu_demo_cache",
+      content: "Cache audit: refreshes commit atomically per source; fine.",
+      timestamp: "2026-07-27T16:12:00.000Z",
+    },
+    {
+      role: "assistant",
+      content: null,
+      tool_calls: [
+        {
+          id: "toolu_demo_workflow",
+          name: "Workflow",
+          args: JSON.stringify({
+            name: "review-changes",
+            args: "review the sync pipeline changes",
+          }),
+        },
+      ],
+      timestamp: "2026-07-27T16:15:00.000Z",
+    },
+    {
+      role: "tool",
+      tool_call_id: "toolu_demo_workflow",
+      content:
+        "Workflow launched in background. Task ID: demo1\nTranscript dir: /Users/example/.claude/projects/-Users-example-Code-trajectories/session-fan-out/subagents/workflows/wf_demo01",
+      timestamp: "2026-07-27T16:15:05.000Z",
+    },
+    {
+      role: "assistant",
+      content:
+        "Both agents came back clean and the review workflow confirmed it. The pipeline holds up: unchanged transcripts are skipped by fingerprint and refreshes commit atomically.",
+      timestamp: "2026-07-27T16:30:00.000Z",
+    },
+  ],
+};
+
+function demoAgentTrajectory(
+  id: string,
+  toolUseId: string,
+  description: string,
+  updatedAt: string,
+  workflowRunId?: string,
+): StoredTrajectory {
+  const store =
+    "/Users/example/.claude/projects/-Users-example-Code-trajectories/session-fan-out/subagents";
+  return {
+    id,
+    source: "claude-code",
+    path: workflowRunId
+      ? `${store}/workflows/${workflowRunId}/agent-${id}.jsonl`
+      : `${store}/agent-${id}.jsonl`,
+    title: description,
+    updatedAt,
+    model: "claude-opus-4-8",
+    cwd: "/Users/example/Code/trajectories",
+    agent: workflowRunId
+      ? {
+          parentId: "session-fan-out",
+          agentType: "workflow-subagent",
+          workflowRunId,
+        }
+      : {
+          parentId: "session-fan-out",
+          agentType: "Explore",
+          description,
+          toolUseId,
+        },
+    diagnostics: [],
+    records: [
+      {
+        role: "meta",
+        source: "claude-code",
+        cwd: "/Users/example/Code/trajectories",
+        model: "claude-opus-4-8",
+      },
+      {
+        role: "user",
+        content: `${description}: read the code and report risks.`,
+        timestamp: "2026-07-27T16:00:12.000Z",
+      },
+      {
+        role: "assistant",
+        content: "Reviewed the code path; no correctness risks found.",
+        timestamp: updatedAt,
+      },
+    ],
+  };
+}
+
 export const demoLibrary: LibraryState = {
   version: 2,
   firstLaunch: false,
@@ -284,6 +431,33 @@ export const demoLibrary: LibraryState = {
       syncedAt: "2026-07-27T17:45:00.000Z",
       complete: true,
       trajectories: [
+        claudeParentTrajectory,
+        demoAgentTrajectory(
+          "worker-audit",
+          "toolu_demo_worker",
+          "Audit the worker normalization",
+          "2026-07-27T16:10:00.000Z",
+        ),
+        demoAgentTrajectory(
+          "cache-audit",
+          "toolu_demo_cache",
+          "Audit the SQLite cache",
+          "2026-07-27T16:12:00.000Z",
+        ),
+        demoAgentTrajectory(
+          "review-bugs",
+          "",
+          "Review the diff for correctness bugs",
+          "2026-07-27T16:20:00.000Z",
+          "wf_demo01",
+        ),
+        demoAgentTrajectory(
+          "review-verify",
+          "",
+          "Adversarially verify the findings",
+          "2026-07-27T16:24:00.000Z",
+          "wf_demo01",
+        ),
         simpleTrajectory(
           "claude-code",
           "agent-a81d",
