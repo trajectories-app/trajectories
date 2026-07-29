@@ -133,6 +133,24 @@ test("agent launches and follow-up messages summarize as agent actions", () => {
   assert.equal(bare.label, "Messaged an agent");
 });
 
+test("workflow launches summarize by workflow name from args or script meta", () => {
+  const named = toolAction(
+    tool("Workflow", { name: "deep-research", args: "the question" }),
+  );
+  assert.equal(named.kind, "agent");
+  assert.equal(named.label, "Ran a workflow — deep-research");
+
+  const inline = toolAction(
+    tool("Workflow", {
+      script:
+        "export const meta = {\n  name: 'find-flaky-tests',\n  description: 'Find flaky tests',\n}\nphase('Scan')",
+    }),
+  );
+  assert.equal(inline.label, "Ran a workflow — find-flaky-tests");
+
+  assert.equal(toolAction(tool("Workflow", {})).label, "Ran a workflow");
+});
+
 test("model identifiers clean up for display", () => {
   assert.equal(cleanModelName("moonshotai/kimi-k2.6"), "Kimi K2.6");
   assert.equal(cleanModelName("claude-opus-4-8"), "Opus 4.8");

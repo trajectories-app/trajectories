@@ -19,6 +19,7 @@ import {
   Search,
   Star,
   Sun,
+  Workflow,
   X,
 } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -49,7 +50,11 @@ import {
   parseSessionQuery,
   projectName,
 } from "./lib/searchQuery";
-import { agentCallTargets, agentLaunchLabel } from "./lib/agentLinks";
+import {
+  agentCallTargets,
+  agentTypeLabel,
+  workflowCallId,
+} from "./lib/agentLinks";
 import {
   HIDDEN_PROJECTS_KEY,
   isHiddenTrajectory,
@@ -104,6 +109,7 @@ const COMPACT_CONTENT_PANE_MIN_WIDTH = 340;
 const PANE_RESIZE_STEP = 12;
 const SESSION_ROW_HEIGHT = 53;
 const DAY_HEADER_HEIGHT = 31;
+const WORKFLOW_HEADER_HEIGHT = 25;
 // Diary grouping: a separator per day for the last week, then one per month.
 const DAY_GROUP_WINDOW_DAYS = 7;
 // The floating "Back to top" pill stays out of the way until the reader is
@@ -131,6 +137,7 @@ const ARROW_SHORTCUT_EXEMPT_TARGETS = [
 
 type SessionListRow =
   | { kind: "header"; id: string; label: string; count: number }
+  | { kind: "workflow"; id: string; runId: string; count: number }
   | { kind: "session"; entry: SessionTreeEntry; filteredIndex: number };
 
 function diaryGroupFor(updatedAt: string | undefined): {
@@ -492,9 +499,12 @@ export default function App() {
   );
   // Returning from an agent lands on the exact call that spawned it: the
   // renderer scrolls to and highlights this tool call once the parent loads.
+  // Workflow agents carry their run id instead — the launching call is only
+  // identifiable from the loaded parent transcript.
   const [pendingSpawnFocus, setPendingSpawnFocus] = useState<{
     key: string;
-    toolCallId: string;
+    toolCallId?: string;
+    workflowRunId?: string;
   } | null>(null);
 
   useEffect(() => {
@@ -843,9 +853,11 @@ export default function App() {
     const rowIndexes: number[] = [];
     let openGroupId: string | undefined;
     let openHeader: Extract<SessionListRow, { kind: "header" }> | undefined;
+    let openRunId: string | undefined;
     displayEntries.forEach((entry, filteredIndex) => {
       // Nested agents follow their parent's group and stay out of its count.
       if (entry.depth === 0) {
+        openRunId = undefined;
         const trajectory = entry.trajectory;
         const pinned =
           !showingStarred && starredKeys.has(trajectoryRefKey(trajectory));
@@ -863,6 +875,28 @@ export default function App() {
           rows.push(openHeader);
         }
         if (openHeader) openHeader.count += 1;
+      } else if (entry.workflowRunId !== openRunId) {
+        // A run label opens each contiguous stretch of one workflow's
+        // agents inside the parent's group.
+        openRunId = entry.workflowRunId;
+        if (openRunId !== undefined) {
+          let count = 0;
+          for (
+            let index = filteredIndex;
+            displayEntries[index]?.depth === 1 &&
+            displayEntries[index]?.groupKey === entry.groupKey &&
+            displayEntries[index]?.workflowRunId === openRunId;
+            index += 1
+          ) {
+            count += 1;
+          }
+          rows.push({
+            kind: "workflow",
+            id: `${entry.groupKey}:${openRunId}`,
+            runId: openRunId,
+            count,
+          });
+        }
       }
       rowIndexes[filteredIndex] = rows.length;
       rows.push({ kind: "session", entry, filteredIndex });
@@ -878,9 +912,9 @@ export default function App() {
     (index: number) => {
       const row = listRows[index];
       if (!row) return `${viewKey}:${index}`;
-      return row.kind === "header"
-        ? `${viewKey}:header:${row.id}`
-        : `${viewKey}:${trajectoryRefKey(row.entry.trajectory)}`;
+      if (row.kind === "header") return `${viewKey}:header:${row.id}`;
+      if (row.kind === "workflow") return `${viewKey}:workflow:${row.id}`;
+      return `${viewKey}:${trajectoryRefKey(row.entry.trajectory)}`;
     },
     [listRows, viewKey],
   );
@@ -894,7 +928,9 @@ export default function App() {
     estimateSize: (index) =>
       listRows[index]?.kind === "header"
         ? DAY_HEADER_HEIGHT
-        : SESSION_ROW_HEIGHT,
+        : listRows[index]?.kind === "workflow"
+          ? WORKFLOW_HEADER_HEIGHT
+          : SESSION_ROW_HEIGHT,
     getItemKey: sessionItemKey,
     getScrollElement: getSessionScrollElement,
     overscan: 8,
@@ -1460,15 +1496,15 @@ export default function App() {
   );
   const selectedAgentLaunches = useMemo(() => {
     const launches: Record<string, { label: string }> = {};
-    for (const [toolCallId, child] of selectedAgentCallTargets) {
-      launches[toolCallId] = { label: agentLaunchLabel(child) };
+    for (const [toolCallId, { label }] of selectedAgentCallTargets) {
+      launches[toolCallId] = { label };
     }
     return launches;
   }, [selectedAgentCallTargets]);
   const openAgentLaunch = useCallback(
     (toolCallId: string) => {
       const child = selectedAgentCallTargets.get(toolCallId);
-      if (child) revealSession(child);
+      if (child) revealSession(child.target);
     },
     [revealSession, selectedAgentCallTargets],
   );
@@ -1484,11 +1520,12 @@ export default function App() {
   }, [allTrajectories, selectedSummary]);
   const returnToParent = () => {
     if (!selectedParentSummary) return;
-    const toolUseId = selectedSummary?.agent?.toolUseId;
-    if (toolUseId) {
+    const agent = selectedSummary?.agent;
+    if (agent?.toolUseId || agent?.workflowRunId) {
       setPendingSpawnFocus({
         key: trajectoryRefKey(selectedParentSummary),
-        toolCallId: toolUseId,
+        toolCallId: agent.toolUseId,
+        workflowRunId: agent.workflowRunId,
       });
     }
     revealSession(selectedParentSummary);
@@ -1503,6 +1540,19 @@ export default function App() {
       setPendingSpawnFocus(null);
     }
   }, [pendingSpawnFocus, selectedSummary]);
+  const spawnFocusToolCallId = useMemo(() => {
+    if (!pendingSpawnFocus || !selectedTrajectory) return undefined;
+    if (pendingSpawnFocus.key !== trajectoryRefKey(selectedTrajectory)) {
+      return undefined;
+    }
+    if (pendingSpawnFocus.toolCallId) return pendingSpawnFocus.toolCallId;
+    return pendingSpawnFocus.workflowRunId !== undefined
+      ? workflowCallId(
+          selectedTrajectory.records,
+          pendingSpawnFocus.workflowRunId,
+        )
+      : undefined;
+  }, [pendingSpawnFocus, selectedTrajectory]);
 
   const focusSessionRow = (index: number) => {
     const row = sessionListRef.current?.querySelector<HTMLButtonElement>(
@@ -2354,6 +2404,39 @@ export default function App() {
                         </div>
                       );
                     }
+                    if (row.kind === "workflow") {
+                      return (
+                        <div
+                          key={virtualRow.key}
+                          className="session-virtual-item"
+                          data-index={virtualRow.index}
+                          role="presentation"
+                          style={{
+                            height: virtualRow.size,
+                            transform: `translateY(${virtualRow.start}px)`,
+                          }}
+                        >
+                          <div
+                            className="session-run-header"
+                            title={`Workflow run ${row.runId}`}
+                          >
+                            <Workflow size={10} aria-hidden="true" />
+                            <span className="session-run-name">
+                              Workflow{" "}
+                              <span className="session-run-id">
+                                {row.runId.replace(/^wf_/, "")}
+                              </span>
+                            </span>
+                            <span
+                              className="session-day-count"
+                              aria-hidden="true"
+                            >
+                              {row.count.toLocaleString()}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    }
                     const entry = row.entry;
                     const trajectory = entry.trajectory;
                     const active =
@@ -2428,7 +2511,7 @@ export default function App() {
                                   trajectory.agent ? (
                                     <span className="session-agent-fact">
                                       <Bot size={10} aria-hidden="true" />
-                                      {trajectory.agent.agentType ?? "Agent"}
+                                      {agentTypeLabel(trajectory.agent)}
                                     </span>
                                   ) : null,
                                   showingStarred
@@ -2600,9 +2683,7 @@ export default function App() {
                                 selectedSummary.agent ? (
                                   <span className="content-agent-fact">
                                     <Bot size={11} aria-hidden="true" />
-                                    {selectedSummary.agent.agentType ??
-                                      "Agent"}{" "}
-                                    agent
+                                    {agentTypeLabel(selectedSummary.agent)}
                                   </span>
                                 ) : null,
                                 selectedProject,
@@ -2641,7 +2722,8 @@ export default function App() {
                       type="button"
                       className="parent-return"
                       title={`Back to ${trajectoryTitle(selectedParentSummary)}${
-                        selectedSummary.agent.toolUseId
+                        selectedSummary.agent.toolUseId ||
+                        selectedSummary.agent.workflowRunId
                           ? ", at the call that launched this agent"
                           : ""
                       }`}
@@ -2709,12 +2791,7 @@ export default function App() {
                           : undefined
                       }
                       onOpenAgentLaunch={openAgentLaunch}
-                      focusToolCallId={
-                        pendingSpawnFocus?.key ===
-                        trajectoryRefKey(selectedTrajectory)
-                          ? pendingSpawnFocus.toolCallId
-                          : undefined
-                      }
+                      focusToolCallId={spawnFocusToolCallId}
                       scrollElement={
                         showingWelcome || trajectoryFindOpen
                           ? undefined

@@ -2677,7 +2677,7 @@ var FILE_SOURCES = /* @__PURE__ */ new Set([
   "openclaw",
   "pi"
 ]);
-var NORMALIZER_CACHE_VERSION = 5;
+var NORMALIZER_CACHE_VERSION = 6;
 var DEEP_AGENTS_DEPENDENCY_PROBE = [
   "from langchain_core.messages import AIMessage, HumanMessage, ToolMessage",
   "from langgraph.checkpoint.sqlite import SqliteSaver",
@@ -2716,6 +2716,9 @@ function subagentLink(source, listing) {
     return void 0;
   }
   const link = { parentId: segments[subagentsIndex - 1] };
+  if (segments[subagentsIndex + 1] === "workflows" && segments.length > subagentsIndex + 3) {
+    link.workflowRunId = segments[subagentsIndex + 2];
+  }
   try {
     const meta = JSON.parse(
       readFileSync(listing.path.replace(/\.jsonl$/, ".meta.json"), "utf8")
@@ -2862,6 +2865,7 @@ function trajectorySearchText(trajectory) {
     trajectory.path,
     trajectory.agent?.agentType,
     trajectory.agent?.description,
+    trajectory.agent?.workflowRunId,
     ...trajectory.records.flatMap((record) => {
       if (record.role === "meta") {
         return [record.cwd, record.git_branch, record.model];

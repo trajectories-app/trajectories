@@ -35,7 +35,7 @@ const FILE_SOURCES = new Set([
 ]);
 // Bump this alongside Rust's migration fingerprint whenever normalization
 // behavior changes and unchanged native transcripts need to be reprocessed.
-const NORMALIZER_CACHE_VERSION = 5;
+const NORMALIZER_CACHE_VERSION = 6;
 const DEEP_AGENTS_DEPENDENCY_PROBE = [
   "from langchain_core.messages import AIMessage, HumanMessage, ToolMessage",
   "from langgraph.checkpoint.sqlite import SqliteSaver",
@@ -94,6 +94,14 @@ export function subagentLink(source, listing) {
     return undefined;
   }
   const link = { parentId: segments[subagentsIndex - 1] };
+  // Workflow runs nest their agents one directory deeper:
+  // `subagents/workflows/<runId>/agent-*.jsonl`.
+  if (
+    segments[subagentsIndex + 1] === "workflows" &&
+    segments.length > subagentsIndex + 3
+  ) {
+    link.workflowRunId = segments[subagentsIndex + 2];
+  }
   try {
     const meta = JSON.parse(
       readFileSync(listing.path.replace(/\.jsonl$/, ".meta.json"), "utf8"),
@@ -262,6 +270,7 @@ function trajectorySearchText(trajectory) {
     trajectory.path,
     trajectory.agent?.agentType,
     trajectory.agent?.description,
+    trajectory.agent?.workflowRunId,
     ...trajectory.records.flatMap((record) => {
       if (record.role === "meta") {
         return [record.cwd, record.git_branch, record.model];

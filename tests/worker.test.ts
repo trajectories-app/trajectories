@@ -178,12 +178,13 @@ test("only agent transcripts under subagents/ get an agent link", () => {
     }),
     undefined,
   );
+  // Workflow-run agents carry the run id from their extra path segment.
   assert.deepEqual(
     subagentLink("claude-code", {
       id: "x",
-      path: "/store/projects/proj/session-1/subagents/workflows/run-1/agent-x.jsonl",
+      path: "/store/projects/proj/session-1/subagents/workflows/wf_run-1/agent-x.jsonl",
     }),
-    { parentId: "session-1" },
+    { parentId: "session-1", workflowRunId: "wf_run-1" },
   );
 });
 
@@ -390,7 +391,7 @@ test("streams only changed trajectories and reports discovery failures as incomp
     sizeBytes: 12,
   };
   const fingerprint = JSON.stringify([
-    5,
+    6,
     listing.path,
     listing.updatedAt,
     listing.sizeBytes,

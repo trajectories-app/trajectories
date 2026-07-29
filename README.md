@@ -98,6 +98,12 @@ scrolled to and highlighting the exact call that launched it. Agents whose
 parent is missing or filtered out fall back to ordinary rows, and searching
 flattens the hierarchy so a match can never hide inside a collapsed group.
 
+Workflow runs (`subagents/workflows/<runId>/`) keep their structure: a run's
+agents stay contiguous behind a labeled divider inside the parent's agent
+group, the Workflow launch in the parent transcript summarizes by the
+workflow's name and opens the run's agents, and returning from a workflow
+agent highlights the launching call.
+
 ## Hiding projects
 
 The library options menu (and the command palette) can hide the selected

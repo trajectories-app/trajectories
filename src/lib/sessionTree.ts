@@ -11,6 +11,8 @@ export interface SessionTreeEntry {
   expanded: boolean;
   /** The parent's ref key, for nested agent entries. */
   groupKey?: string;
+  /** For nested workflow agents: the run they belong to. */
+  workflowRunId?: string;
   /** False only for agents hidden inside a collapsed group. */
   visible: boolean;
 }
@@ -104,16 +106,32 @@ export function arrangeSessionTree(
       expanded,
       visible: true,
     });
+    // Agents read in launch order beneath their parent; agents belonging to
+    // one workflow run stay contiguous (runs ordered by their first agent),
+    // after the interactively launched ones.
     const launchOrder = [...children].sort((left, right) =>
       (left.updatedAt ?? "").localeCompare(right.updatedAt ?? ""),
     );
+    const direct: TrajectorySummary[] = [];
+    const runs = new Map<string, TrajectorySummary[]>();
     for (const child of launchOrder) {
+      const runId = child.agent?.workflowRunId;
+      if (runId === undefined) {
+        direct.push(child);
+        continue;
+      }
+      const run = runs.get(runId) ?? [];
+      run.push(child);
+      runs.set(runId, run);
+    }
+    for (const child of [...direct, ...[...runs.values()].flat()]) {
       entries.push({
         trajectory: child,
         depth: 1,
         agentCount: 0,
         expanded: false,
         groupKey: key,
+        workflowRunId: child.agent?.workflowRunId,
         visible: expanded,
       });
     }

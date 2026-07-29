@@ -316,8 +316,30 @@ const claudeParentTrajectory: StoredTrajectory = {
     },
     {
       role: "assistant",
+      content: null,
+      tool_calls: [
+        {
+          id: "toolu_demo_workflow",
+          name: "Workflow",
+          args: JSON.stringify({
+            name: "review-changes",
+            args: "review the sync pipeline changes",
+          }),
+        },
+      ],
+      timestamp: "2026-07-27T16:15:00.000Z",
+    },
+    {
+      role: "tool",
+      tool_call_id: "toolu_demo_workflow",
       content:
-        "Both agents came back clean. The pipeline holds up: unchanged transcripts are skipped by fingerprint and refreshes commit atomically.",
+        "Workflow launched in background. Task ID: demo1\nTranscript dir: /Users/example/.claude/projects/-Users-example-Code-trajectories/session-fan-out/subagents/workflows/wf_demo01",
+      timestamp: "2026-07-27T16:15:05.000Z",
+    },
+    {
+      role: "assistant",
+      content:
+        "Both agents came back clean and the review workflow confirmed it. The pipeline holds up: unchanged transcripts are skipped by fingerprint and refreshes commit atomically.",
       timestamp: "2026-07-27T16:30:00.000Z",
     },
   ],
@@ -328,21 +350,32 @@ function demoAgentTrajectory(
   toolUseId: string,
   description: string,
   updatedAt: string,
+  workflowRunId?: string,
 ): StoredTrajectory {
+  const store =
+    "/Users/example/.claude/projects/-Users-example-Code-trajectories/session-fan-out/subagents";
   return {
     id,
     source: "claude-code",
-    path: `/Users/example/.claude/projects/-Users-example-Code-trajectories/session-fan-out/subagents/agent-${id}.jsonl`,
+    path: workflowRunId
+      ? `${store}/workflows/${workflowRunId}/agent-${id}.jsonl`
+      : `${store}/agent-${id}.jsonl`,
     title: description,
     updatedAt,
     model: "claude-opus-4-8",
     cwd: "/Users/example/Code/trajectories",
-    agent: {
-      parentId: "session-fan-out",
-      agentType: "Explore",
-      description,
-      toolUseId,
-    },
+    agent: workflowRunId
+      ? {
+          parentId: "session-fan-out",
+          agentType: "workflow-subagent",
+          workflowRunId,
+        }
+      : {
+          parentId: "session-fan-out",
+          agentType: "Explore",
+          description,
+          toolUseId,
+        },
     diagnostics: [],
     records: [
       {
@@ -410,6 +443,20 @@ export const demoLibrary: LibraryState = {
           "toolu_demo_cache",
           "Audit the SQLite cache",
           "2026-07-27T16:12:00.000Z",
+        ),
+        demoAgentTrajectory(
+          "review-bugs",
+          "",
+          "Review the diff for correctness bugs",
+          "2026-07-27T16:20:00.000Z",
+          "wf_demo01",
+        ),
+        demoAgentTrajectory(
+          "review-verify",
+          "",
+          "Adversarially verify the findings",
+          "2026-07-27T16:24:00.000Z",
+          "wf_demo01",
         ),
         simpleTrajectory(
           "claude-code",

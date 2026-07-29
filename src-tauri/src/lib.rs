@@ -33,7 +33,7 @@ const NEW_WINDOW_MENU_ID: &str = "new-window";
 static NEXT_WINDOW_ID: AtomicU64 = AtomicU64::new(1);
 // Keep this aligned with trajectory-worker.mjs so migrated entries and worker
 // listings share one invalidation boundary.
-const NORMALIZER_CACHE_VERSION: u8 = 5;
+const NORMALIZER_CACHE_VERSION: u8 = 6;
 
 #[derive(Debug, thiserror::Error)]
 enum AppError {
@@ -1069,6 +1069,11 @@ fn upsert_trajectory(
             .agent
             .as_ref()
             .and_then(|agent| agent.get("description"))
+            .and_then(Value::as_str),
+        summary
+            .agent
+            .as_ref()
+            .and_then(|agent| agent.get("workflowRunId"))
             .and_then(Value::as_str),
     ]
     .into_iter()

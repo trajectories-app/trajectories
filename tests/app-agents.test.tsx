@@ -57,6 +57,26 @@ const agentTwo = agentSummary(
     toolUseId: "toolu_2",
   },
 );
+const workflowAgentOne = agentSummary(
+  "agent-w1",
+  "Fan-out search one",
+  "2026-07-27T11:50:00.000Z",
+  {
+    parentId: "parent",
+    agentType: "workflow-subagent",
+    workflowRunId: "wf_run1",
+  },
+);
+const workflowAgentTwo = agentSummary(
+  "agent-w2",
+  "Fan-out search two",
+  "2026-07-27T11:55:00.000Z",
+  {
+    parentId: "parent",
+    agentType: "workflow-subagent",
+    workflowRunId: "wf_run1",
+  },
+);
 const orphanAgent = agentSummary(
   "agent-orphan",
   "Orphan agent task",
@@ -131,6 +151,25 @@ function detail(summary: TrajectorySummary): StoredTrajectory {
           tool_call_id: "toolu_3",
           content: "Follow-up delivered.",
           timestamp: "2026-07-27T11:50:00.000Z",
+        },
+        {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "toolu_wf",
+              name: "Workflow",
+              args: '{"name":"deep-research","args":"map the cache"}',
+            },
+          ],
+          timestamp: "2026-07-27T11:48:00.000Z",
+        },
+        {
+          role: "tool",
+          tool_call_id: "toolu_wf",
+          content:
+            "Workflow launched in background. Task ID: t1\nTranscript dir: /tmp/parent/subagents/workflows/wf_run1",
+          timestamp: "2026-07-27T11:49:00.000Z",
         },
         {
           role: "assistant",
@@ -236,7 +275,15 @@ test("agent sessions nest, link, and navigate between parent and child", async (
     },
   );
 
-  const summaries = [parent, agentOne, agentTwo, orphanAgent, plain];
+  const summaries = [
+    parent,
+    agentOne,
+    agentTwo,
+    workflowAgentOne,
+    workflowAgentTwo,
+    orphanAgent,
+    plain,
+  ];
   const claudeLibrary: SourceLibrary = {
     source: "claude-code",
     trajectories: summaries,
@@ -283,7 +330,7 @@ test("agent sessions nest, link, and navigate between parent and child", async (
     });
     assert.match(
       parentRow.querySelector(".session-row-facts")?.textContent ?? "",
-      /2 agents/,
+      /4 agents/,
     );
     assert.ok(parentRow.classList.contains("has-agents"));
     assert.equal(
@@ -320,7 +367,7 @@ test("agent sessions nest, link, and navigate between parent and child", async (
     // Expanding shows the agents indented, in launch order.
     testing.fireEvent.click(
       testing.screen.getByRole("button", {
-        name: "Show 2 agent sessions of Parent session task",
+        name: "Show 4 agent sessions of Parent session task",
       }),
     );
     const auditRow = await testing.screen.findByRole("button", {
@@ -350,7 +397,7 @@ test("agent sessions nest, link, and navigate between parent and child", async (
     // parent instead of hiding it.
     testing.fireEvent.click(
       testing.screen.getByRole("button", {
-        name: "Hide 2 agent sessions of Parent session task",
+        name: "Hide 4 agent sessions of Parent session task",
       }),
     );
     await testing.screen.findByRole("heading", { name: parent.title });
@@ -395,6 +442,46 @@ test("agent sessions nest, link, and navigate between parent and child", async (
       assert.match(focused.textContent ?? "", /Audit the worker/);
     });
 
+    // The Workflow call summarizes as an agent action, links to its run,
+    // and the run's agents sit behind a labeled divider in the list.
+    assert.ok(
+      testing.screen.getByText("Ran a workflow — deep-research"),
+    );
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", {
+        name: "Open agent session — 2 workflow agents",
+      }),
+    );
+    await testing.screen.findByRole("heading", { name: "Fan-out search one" });
+    const workflowRow = testing.screen.getByRole("button", {
+      name: /^Fan-out search one/,
+    });
+    assert.ok(workflowRow.classList.contains("is-agent"));
+    assert.match(
+      workflowRow.querySelector(".session-agent-fact")?.textContent ?? "",
+      /Workflow agent/,
+    );
+    const runHeader = dom.window.document.querySelector(".session-run-header");
+    assert.ok(runHeader, "the run divider should label the workflow agents");
+    assert.match(runHeader.textContent ?? "", /Workflow/);
+    assert.match(runHeader.textContent ?? "", /run1/);
+    assert.equal(
+      runHeader.querySelector(".session-day-count")?.textContent,
+      "2",
+    );
+
+    // Returning from a workflow agent highlights the Workflow call even
+    // though only the parent transcript knows which call launched the run.
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: "Parent session" }),
+    );
+    await testing.screen.findByRole("heading", { name: parent.title });
+    await testing.waitFor(() => {
+      const focused = dom.window.document.querySelector(".is-spawn-focus");
+      assert.ok(focused, "the workflow launch should be highlighted");
+      assert.match(focused.textContent ?? "", /Ran a workflow/);
+    });
+
     // Searching flattens the hierarchy so matches never hide inside a
     // collapsed group; agents keep their labeling.
     const search = testing.screen.getByRole("searchbox", {
@@ -415,7 +502,7 @@ test("agent sessions nest, link, and navigate between parent and child", async (
     // nesting, and leaves its parent's count.
     testing.fireEvent.click(
       testing.screen.getByRole("button", {
-        name: "Show 2 agent sessions of Parent session task",
+        name: "Show 4 agent sessions of Parent session task",
       }),
     );
     testing.fireEvent.click(
@@ -436,7 +523,7 @@ test("agent sessions nest, link, and navigate between parent and child", async (
       testing.screen
         .getByRole("button", { name: /^Parent session task/ })
         .querySelector(".session-row-facts")?.textContent ?? "",
-      /1 agent(?!s)/,
+      /3 agents/,
     );
   } finally {
     view.unmount();

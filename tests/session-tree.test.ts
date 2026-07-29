@@ -138,6 +138,46 @@ test("degenerate links keep every session reachable", () => {
   );
 });
 
+test("workflow agents stay contiguous per run, after interactive agents", () => {
+  const runOneEarly = session("wf-1a", "2026-07-27T11:05:00.000Z", {
+    parentId: "parent",
+    agentType: "workflow-subagent",
+    workflowRunId: "wf_one",
+  });
+  const runOneLate = session("wf-1b", "2026-07-27T11:45:00.000Z", {
+    parentId: "parent",
+    agentType: "workflow-subagent",
+    workflowRunId: "wf_one",
+  });
+  const runTwo = session("wf-2a", "2026-07-27T11:20:00.000Z", {
+    parentId: "parent",
+    agentType: "workflow-subagent",
+    workflowRunId: "wf_two",
+  });
+  // Interleaved by time: wf-1a (11:05), agent-1 (11:10), wf-2a (11:20),
+  // agent-2 (11:40), wf-1b (11:45).
+  const entries = arrangeSessionTree(
+    [parent, runOneLate, runTwo, lateAgent, earlyAgent, runOneEarly],
+    {
+      nest: true,
+      starredKeys: new Set(),
+      expandedGroups: new Set(["claude-code:parent"]),
+    },
+  );
+  assert.deepEqual(
+    entries.map((entry) => [entry.trajectory.id, entry.workflowRunId]),
+    [
+      ["parent", undefined],
+      ["agent-1", undefined],
+      ["agent-2", undefined],
+      ["wf-1a", "wf_one"],
+      ["wf-1b", "wf_one"],
+      ["wf-2a", "wf_two"],
+    ],
+  );
+  assert.equal(entries[0].agentCount, 5);
+});
+
 test("agentGroupKey names the parent's ref key", () => {
   assert.equal(agentGroupKey(earlyAgent), "claude-code:parent");
   assert.equal(agentGroupKey(parent), undefined);

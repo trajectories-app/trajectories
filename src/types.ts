@@ -66,6 +66,8 @@ export interface TrajectoryAgentLink {
   agentType?: string;
   description?: string;
   toolUseId?: string;
+  /** For agents spawned by a Workflow run: the run directory's id. */
+  workflowRunId?: string;
 }
 
 export interface TrajectorySummary extends TrajectoryListing {
