@@ -92,10 +92,12 @@ export function Inspector({
 }) {
   const [tab, setTab] = useState<InspectorTab>("info");
   const [copyState, setCopyState] = useState<CopyState>("idle");
+  const [pathCopyState, setPathCopyState] = useState<CopyState>("idle");
   const [original, setOriginal] = useState<string | null>(null);
   const [originalError, setOriginalError] = useState<string | null>(null);
   const [originalLoading, setOriginalLoading] = useState(false);
   const copyTimer = useRef<number | undefined>(undefined);
+  const pathCopyTimer = useRef<number | undefined>(undefined);
   const scope = `${summary.source}:${summary.id}`;
 
   useEffect(() => {
@@ -104,12 +106,16 @@ export function Inspector({
     setOriginalError(null);
     setOriginalLoading(false);
     setCopyState("idle");
+    setPathCopyState("idle");
   }, [scope]);
 
   useEffect(
     () => () => {
       if (copyTimer.current !== undefined) {
         window.clearTimeout(copyTimer.current);
+      }
+      if (pathCopyTimer.current !== undefined) {
+        window.clearTimeout(pathCopyTimer.current);
       }
     },
     [],
@@ -157,6 +163,28 @@ export function Inspector({
     setCopyState(next);
     if (copyTimer.current !== undefined) window.clearTimeout(copyTimer.current);
     copyTimer.current = window.setTimeout(() => setCopyState("idle"), 1600);
+  };
+
+  const copyPath = async () => {
+    if (!summary.path) return;
+    let next: CopyState;
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Clipboard access is unavailable");
+      }
+      await navigator.clipboard.writeText(summary.path);
+      next = "copied";
+    } catch {
+      next = "error";
+    }
+    setPathCopyState(next);
+    if (pathCopyTimer.current !== undefined) {
+      window.clearTimeout(pathCopyTimer.current);
+    }
+    pathCopyTimer.current = window.setTimeout(
+      () => setPathCopyState("idle"),
+      1600,
+    );
   };
 
   const showOriginal = () => {
@@ -242,11 +270,51 @@ export function Inspector({
               detail={duration ? timing : undefined}
             />
           ) : null}
-          {summary.sizeBytes !== undefined || summary.path ? (
+          {summary.path ? (
+            <div className="inspector-row">
+              <div className="inspector-key">
+                {/* Some sources keep many sessions in one store (a shared
+                    database or event directory) rather than one file each. */}
+                {summary.path.endsWith(".jsonl")
+                  ? "Transcript file"
+                  : "Session store"}
+              </div>
+              <div className="inspector-value inspector-path">
+                <code>{summary.path}</code>
+                <span className="inspector-path-meta">
+                  {formatBytes(summary.sizeBytes) ? (
+                    <small>{formatBytes(summary.sizeBytes)}</small>
+                  ) : null}
+                  <button
+                    type="button"
+                    className={`icon-button compact${
+                      pathCopyState === "error" ? " copy-error" : ""
+                    }`}
+                    aria-label={
+                      pathCopyState === "copied"
+                        ? "Copied transcript file path"
+                        : pathCopyState === "error"
+                          ? "Couldn't copy transcript file path"
+                          : "Copy transcript file path"
+                    }
+                    title="Copy transcript file path"
+                    onClick={() => void copyPath()}
+                  >
+                    {pathCopyState === "copied" ? (
+                      <Check size={12} />
+                    ) : pathCopyState === "error" ? (
+                      <X size={12} />
+                    ) : (
+                      <Copy size={12} />
+                    )}
+                  </button>
+                </span>
+              </div>
+            </div>
+          ) : summary.sizeBytes !== undefined ? (
             <InfoRow
               label="On disk"
               value={formatBytes(summary.sizeBytes) ?? "Original file"}
-              detail={summary.path}
             />
           ) : null}
           {librarySyncedAt ? (

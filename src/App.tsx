@@ -1858,6 +1858,18 @@ export default function App() {
         run: () => void copyTrajectory(),
       });
     }
+    if (selectedSummary?.path) {
+      const path = selectedSummary.path;
+      actions.push({
+        id: "copy-path",
+        label: "Copy transcript file path",
+        run: () => {
+          void navigator.clipboard?.writeText(path).catch(() => {
+            // The path stays visible in the Inspector when copying fails.
+          });
+        },
+      });
+    }
     if (canReveal) {
       actions.push({
         id: "reveal",

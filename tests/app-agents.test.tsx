@@ -289,6 +289,15 @@ test("agent sessions nest, link, and navigate between parent and child", async (
     configurable: true,
     value: globalThis.ResizeObserver,
   });
+  const clipboardWrites: string[] = [];
+  Object.defineProperty(dom.window.navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (text: string) => {
+        clipboardWrites.push(text);
+      },
+    },
+  });
   Object.defineProperty(dom.window.HTMLElement.prototype, "scrollTo", {
     configurable: true,
     value() {},
@@ -412,6 +421,29 @@ test("agent sessions nest, link, and navigate between parent and child", async (
         )
         ?.querySelector(".session-chip-count")?.textContent,
       "2",
+    );
+
+    // The Inspector names the transcript file on disk — full path,
+    // selectable and copyable.
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: "Show the Inspector" }),
+    );
+    await testing.screen.findByText("Transcript file");
+    assert.ok(testing.screen.getByText(parent.path!));
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", {
+        name: "Copy transcript file path",
+      }),
+    );
+    await testing.screen.findByRole("button", {
+      name: "Copied transcript file path",
+    });
+    assert.deepEqual(clipboardWrites, [parent.path]);
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: "Close inspector" }),
+    );
+    await testing.waitFor(() =>
+      assert.equal(testing.screen.queryByText("Transcript file"), null),
     );
 
     // Expanding shows the agents indented, in launch order.
