@@ -33,7 +33,7 @@ const NEW_WINDOW_MENU_ID: &str = "new-window";
 static NEXT_WINDOW_ID: AtomicU64 = AtomicU64::new(1);
 // Keep this aligned with trajectory-worker.mjs so migrated entries and worker
 // listings share one invalidation boundary.
-const NORMALIZER_CACHE_VERSION: u8 = 6;
+const NORMALIZER_CACHE_VERSION: u8 = 7;
 
 #[derive(Debug, thiserror::Error)]
 enum AppError {

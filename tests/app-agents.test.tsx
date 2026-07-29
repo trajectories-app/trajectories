@@ -57,6 +57,18 @@ const agentTwo = agentSummary(
     toolUseId: "toolu_2",
   },
 );
+// Spawned by agent-1 itself (spawnDepth 2): parentId names the agent.
+const deepAgent = agentSummary(
+  "agent-deep",
+  "Deep dive follow-up",
+  "2026-07-27T11:20:00.000Z",
+  {
+    parentId: "agent-1",
+    agentType: "Explore",
+    description: "Deep dive follow-up",
+    toolUseId: "toolu_sub",
+  },
+);
 const workflowAgentOne = agentSummary(
   "agent-w1",
   "Fan-out search one",
@@ -179,6 +191,43 @@ function detail(summary: TrajectorySummary): StoredTrajectory {
       ],
     };
   }
+  if (summary.id === agentOne.id) {
+    return {
+      ...summary,
+      diagnostics: [],
+      records: [
+        { role: "meta", source: "claude-code", cwd: "/workspace" },
+        {
+          role: "user",
+          content: "Audit the worker instructions.",
+          timestamp: "2026-07-27T11:10:00.000Z",
+        },
+        {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "toolu_sub",
+              name: "Task",
+              args: '{"description":"Deep dive follow-up"}',
+            },
+          ],
+          timestamp: "2026-07-27T11:15:00.000Z",
+        },
+        {
+          role: "tool",
+          tool_call_id: "toolu_sub",
+          content: "Deep dive report.",
+          timestamp: "2026-07-27T11:20:00.000Z",
+        },
+        {
+          role: "assistant",
+          content: "Audit complete.",
+          timestamp: "2026-07-27T11:25:00.000Z",
+        },
+      ],
+    };
+  }
   return {
     ...summary,
     diagnostics: [],
@@ -279,6 +328,7 @@ test("agent sessions nest, link, and navigate between parent and child", async (
     parent,
     agentOne,
     agentTwo,
+    deepAgent,
     workflowAgentOne,
     workflowAgentTwo,
     orphanAgent,
@@ -481,6 +531,82 @@ test("agent sessions nest, link, and navigate between parent and child", async (
       assert.ok(focused, "the workflow launch should be highlighted");
       assert.match(focused.textContent ?? "", /Ran a workflow/);
     });
+
+    // Agents spawned by agents (spawnDepth 2) nest recursively: agent-1
+    // advertises its own agent behind its own toggle, one level deeper.
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", {
+        name: "Show 4 agent sessions of Parent session task",
+      }),
+    );
+    const spawnerRow = await testing.screen.findByRole("button", {
+      name: /^Audit the worker/,
+    });
+    assert.match(
+      spawnerRow.querySelector(".session-row-facts")?.textContent ?? "",
+      /1 agent/,
+    );
+    assert.equal(
+      testing.screen.queryByRole("button", { name: /^Deep dive follow-up/ }),
+      null,
+    );
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", {
+        name: "Show 1 agent session of Audit the worker",
+      }),
+    );
+    const deepRow = await testing.screen.findByRole("button", {
+      name: /^Deep dive follow-up/,
+    });
+    assert.ok(deepRow.classList.contains("is-agent"));
+    assert.equal(
+      deepRow
+        .closest<HTMLElement>(".session-virtual-item")!
+        .style.getPropertyValue("--agent-depth"),
+      "2",
+    );
+
+    // Links work at depth: the spawner's transcript opens the deep agent,
+    // and the deep agent's back button returns to the spawner — not the
+    // session — highlighting the spawning call.
+    testing.fireEvent.click(deepRow);
+    await testing.screen.findByRole("heading", {
+      name: "Deep dive follow-up",
+    });
+    const deepBack = testing.screen.getByRole("button", {
+      name: "Parent session",
+    });
+    assert.match(deepBack.title, /Back to Audit the worker/);
+    testing.fireEvent.click(deepBack);
+    await testing.screen.findByRole("heading", { name: "Audit the worker" });
+    await testing.waitFor(() => {
+      const focused = dom.window.document.querySelector(".is-spawn-focus");
+      assert.ok(focused, "the deep spawning call should be highlighted");
+      assert.match(focused.textContent ?? "", /Deep dive follow-up/);
+    });
+    assert.ok(
+      testing.screen.getByRole("button", {
+        name: "Open agent session — Deep dive follow-up",
+      }),
+    );
+
+    // Leave the tree as the earlier sections expect: parent selected,
+    // group collapsed.
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: /^Parent session task/ }),
+    );
+    await testing.screen.findByRole("heading", { name: parent.title });
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", {
+        name: "Hide 4 agent sessions of Parent session task",
+      }),
+    );
+    await testing.waitFor(() =>
+      assert.equal(
+        testing.screen.queryByRole("button", { name: /^Audit the worker/ }),
+        null,
+      ),
+    );
 
     // Searching flattens the hierarchy so matches never hide inside a
     // collapsed group; agents keep their labeling.

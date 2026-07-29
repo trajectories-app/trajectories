@@ -2677,7 +2677,7 @@ var FILE_SOURCES = /* @__PURE__ */ new Set([
   "openclaw",
   "pi"
 ]);
-var NORMALIZER_CACHE_VERSION = 6;
+var NORMALIZER_CACHE_VERSION = 7;
 var DEEP_AGENTS_DEPENDENCY_PROBE = [
   "from langchain_core.messages import AIMessage, HumanMessage, ToolMessage",
   "from langgraph.checkpoint.sqlite import SqliteSaver",
@@ -2725,6 +2725,9 @@ function subagentLink(source, listing) {
     );
     for (const key of ["agentType", "description", "toolUseId"]) {
       if (typeof meta?.[key] === "string" && meta[key]) link[key] = meta[key];
+    }
+    if (typeof meta?.parentAgentId === "string" && meta.parentAgentId) {
+      link.parentId = meta.parentAgentId;
     }
   } catch {
   }

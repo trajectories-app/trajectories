@@ -111,30 +111,84 @@ test("searching flattens the tree so no match hides inside a collapsed group", (
   assert.equal(entries[0].agentCount, 0);
 });
 
+test("agents spawned by agents nest recursively beneath their spawner", () => {
+  const agentMid = session("agent-mid", "2026-07-27T10:30:00.000Z", {
+    parentId: "parent",
+    agentType: "feature-builder",
+  });
+  const agentLeaf = session("agent-leaf", "2026-07-27T10:31:00.000Z", {
+    parentId: "agent-mid",
+    agentType: "Explore",
+  });
+  const collapsed = arrangeSessionTree([parent, agentMid, agentLeaf], {
+    nest: true,
+    starredKeys: new Set(),
+    expandedGroups: new Set(["claude-code:parent"]),
+  });
+  assert.deepEqual(
+    collapsed.map((entry) => [
+      entry.trajectory.id,
+      entry.depth,
+      entry.visible,
+    ]),
+    [
+      ["parent", 0, true],
+      ["agent-mid", 1, true],
+      ["agent-leaf", 2, false],
+    ],
+  );
+  assert.equal(collapsed[1].agentCount, 1);
+  assert.equal(collapsed[2].groupKey, "claude-code:agent-mid");
+
+  // The leaf shows only once every ancestor is expanded.
+  const expanded = arrangeSessionTree([parent, agentMid, agentLeaf], {
+    nest: true,
+    starredKeys: new Set(),
+    expandedGroups: new Set(["claude-code:parent", "claude-code:agent-mid"]),
+  });
+  assert.ok(expanded.every((entry) => entry.visible));
+  // A collapsed ancestor hides the whole branch even if the middle level
+  // is itself marked expanded.
+  const midOnly = arrangeSessionTree([parent, agentMid, agentLeaf], {
+    nest: true,
+    starredKeys: new Set(),
+    expandedGroups: new Set(["claude-code:agent-mid"]),
+  });
+  assert.deepEqual(
+    midOnly.map((entry) => entry.visible),
+    [true, false, false],
+  );
+});
+
 test("degenerate links keep every session reachable", () => {
   const selfLinked = session("loop", "2026-07-27T10:00:00.000Z", {
     parentId: "loop",
   });
-  // An agent whose "parent" is itself an agent stays top-level rather than
-  // nesting beneath a row that can never expand it.
-  const agentParent = session("agent-mid", "2026-07-27T10:30:00.000Z", {
-    parentId: "parent",
+  const cycleA = session("cycle-a", "2026-07-27T10:10:00.000Z", {
+    parentId: "cycle-b",
   });
-  const agentOfAgent = session("agent-leaf", "2026-07-27T10:31:00.000Z", {
-    parentId: "agent-mid",
+  const cycleB = session("cycle-b", "2026-07-27T10:11:00.000Z", {
+    parentId: "cycle-a",
   });
   const entries = arrangeSessionTree(
-    [selfLinked, parent, agentParent, agentOfAgent],
+    [selfLinked, parent, cycleA, cycleB],
     { nest: true, starredKeys: new Set(), expandedGroups: new Set() },
   );
+  // Every session appears exactly once; the cycle is broken by keeping one
+  // of its members top-level.
   assert.deepEqual(
-    entries.map((entry) => [entry.trajectory.id, entry.depth]).sort(),
-    [
-      ["agent-leaf", 0],
-      ["agent-mid", 1],
-      ["loop", 0],
-      ["parent", 0],
-    ],
+    entries.map((entry) => entry.trajectory.id).sort(),
+    ["cycle-a", "cycle-b", "loop", "parent"],
+  );
+  assert.equal(
+    entries.find((entry) => entry.trajectory.id === "loop")?.depth,
+    0,
+  );
+  assert.ok(
+    entries.some(
+      (entry) =>
+        entry.trajectory.id.startsWith("cycle-") && entry.depth === 0,
+    ),
   );
 });
 

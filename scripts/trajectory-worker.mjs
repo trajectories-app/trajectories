@@ -35,7 +35,7 @@ const FILE_SOURCES = new Set([
 ]);
 // Bump this alongside Rust's migration fingerprint whenever normalization
 // behavior changes and unchanged native transcripts need to be reprocessed.
-const NORMALIZER_CACHE_VERSION = 6;
+const NORMALIZER_CACHE_VERSION = 7;
 const DEEP_AGENTS_DEPENDENCY_PROBE = [
   "from langchain_core.messages import AIMessage, HumanMessage, ToolMessage",
   "from langgraph.checkpoint.sqlite import SqliteSaver",
@@ -108,6 +108,12 @@ export function subagentLink(source, listing) {
     );
     for (const key of ["agentType", "description", "toolUseId"]) {
       if (typeof meta?.[key] === "string" && meta[key]) link[key] = meta[key];
+    }
+    // Agents spawned by other agents (spawnDepth ≥ 2) name their true
+    // spawner; their toolUseId points into that agent's transcript, not the
+    // session's. Prefer it over the path-derived session id.
+    if (typeof meta?.parentAgentId === "string" && meta.parentAgentId) {
+      link.parentId = meta.parentAgentId;
     }
   } catch {
     // The sidecar is optional; the path alone still identifies the parent.

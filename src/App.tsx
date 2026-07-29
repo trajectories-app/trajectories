@@ -801,20 +801,54 @@ export default function App() {
       ),
     [arrangedInput, selectedKey, showingAggregate],
   );
-  // Selecting an agent implies seeing it: its group reads as expanded for as
-  // long as the selection stays inside, without touching the stored set.
+  const arrangedByKey = useMemo(
+    () =>
+      new Map(
+        arrangedInput.map((trajectory) => [
+          trajectoryRefKey(trajectory),
+          trajectory,
+        ]),
+      ),
+    [arrangedInput],
+  );
+  // The chain of collapse-groups above an agent: its spawner, the spawner's
+  // spawner, and so on up to the top-level session (cycle-guarded).
+  const ancestorGroupKeys = useCallback(
+    (trajectory: TrajectorySummary) => {
+      const keys: string[] = [];
+      const seen = new Set([trajectoryRefKey(trajectory)]);
+      let current: TrajectorySummary | undefined = trajectory;
+      while (current?.agent) {
+        const groupKey = agentGroupKey(current);
+        if (groupKey === undefined || seen.has(groupKey)) break;
+        keys.push(groupKey);
+        seen.add(groupKey);
+        current = arrangedByKey.get(groupKey);
+      }
+      return keys;
+    },
+    [arrangedByKey],
+  );
+  // Selecting an agent implies seeing it: every group above it reads as
+  // expanded for as long as the selection stays inside, without touching
+  // the stored set.
   const effectiveExpandedGroups = useMemo(() => {
-    const selectedGroup =
+    const selectedGroups =
       nestingActive && selectedResolved
-        ? agentGroupKey(selectedResolved)
-        : undefined;
-    if (selectedGroup === undefined || expandedAgentGroups.has(selectedGroup)) {
+        ? ancestorGroupKeys(selectedResolved)
+        : [];
+    if (selectedGroups.every((group) => expandedAgentGroups.has(group))) {
       return expandedAgentGroups;
     }
     const next = new Set(expandedAgentGroups);
-    next.add(selectedGroup);
+    for (const group of selectedGroups) next.add(group);
     return next;
-  }, [expandedAgentGroups, nestingActive, selectedResolved]);
+  }, [
+    ancestorGroupKeys,
+    expandedAgentGroups,
+    nestingActive,
+    selectedResolved,
+  ]);
   const sessionTree = useMemo(
     () =>
       arrangeSessionTree(arrangedInput, {
@@ -883,16 +917,17 @@ export default function App() {
           let count = 0;
           for (
             let index = filteredIndex;
-            displayEntries[index]?.depth === 1 &&
-            displayEntries[index]?.groupKey === entry.groupKey &&
-            displayEntries[index]?.workflowRunId === openRunId;
+            displayEntries[index] !== undefined &&
+            displayEntries[index].depth !== 0 &&
+            displayEntries[index].groupKey === entry.groupKey &&
+            displayEntries[index].workflowRunId === openRunId;
             index += 1
           ) {
             count += 1;
           }
           rows.push({
             kind: "workflow",
-            id: `${entry.groupKey}:${openRunId}`,
+            id: `${entry.groupKey}:${openRunId}:${rows.length}`,
             runId: openRunId,
             count,
           });
@@ -1416,16 +1451,15 @@ export default function App() {
     skipNextSessionAutoScroll.current = true;
     const expanded = effectiveExpandedGroups.has(parentKey);
     if (expanded) {
-      // Collapsing the group holding the selected agent would strand the
-      // selection out of sight; hand it to the parent instead.
+      // Collapsing a group holding the selected agent — at any depth —
+      // would strand the selection out of sight; hand it to the collapsed
+      // row instead.
       if (
         nestingActive &&
         selectedResolved &&
-        agentGroupKey(selectedResolved) === parentKey
+        ancestorGroupKeys(selectedResolved).includes(parentKey)
       ) {
-        const parent = arrangedInput.find(
-          (trajectory) => trajectoryRefKey(trajectory) === parentKey,
-        );
+        const parent = arrangedByKey.get(parentKey);
         if (parent) selectTrajectory(parent);
       }
       setExpandedAgentGroups((current) => {
@@ -2463,10 +2497,13 @@ export default function App() {
                         role="listitem"
                         aria-posinset={row.filteredIndex + 1}
                         aria-setsize={filtered.length}
-                        style={{
-                          height: virtualRow.size,
-                          transform: `translateY(${virtualRow.start}px)`,
-                        }}
+                        style={
+                          {
+                            height: virtualRow.size,
+                            transform: `translateY(${virtualRow.start}px)`,
+                            "--agent-depth": entry.depth,
+                          } as CSSProperties
+                        }
                       >
                         <button
                           className={`session-row ${

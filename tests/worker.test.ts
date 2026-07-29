@@ -147,6 +147,27 @@ test("links Claude Code subagent transcripts to their spawning session", async (
     assert.equal(trajectory.title, "Audit the cache layer");
     assert.equal(trajectory.records.at(-1)?.role, "assistant");
 
+    // Agents spawned by other agents name their true spawner, which wins
+    // over the path-derived session id.
+    writeFileSync(
+      join(subagentsDir, "agent-abc123.meta.json"),
+      JSON.stringify({
+        agentType: "Explore",
+        toolUseId: "toolu_02",
+        parentAgentId: "a999spawner",
+        spawnDepth: 2,
+      }),
+    );
+    const nested = await normalizeListing("claude-code", {
+      id: "abc123",
+      path,
+    });
+    assert.deepEqual(nested.agent, {
+      parentId: "a999spawner",
+      agentType: "Explore",
+      toolUseId: "toolu_02",
+    });
+
     // A missing sidecar still links the agent to its parent by path.
     rmSync(join(subagentsDir, "agent-abc123.meta.json"));
     const bare = await normalizeListing("claude-code", { id: "abc123", path });
@@ -391,7 +412,7 @@ test("streams only changed trajectories and reports discovery failures as incomp
     sizeBytes: 12,
   };
   const fingerprint = JSON.stringify([
-    6,
+    7,
     listing.path,
     listing.updatedAt,
     listing.sizeBytes,

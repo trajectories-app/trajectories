@@ -1022,12 +1022,17 @@ button:disabled {
   color: var(--subtle);
 }
 
-/* Agent hierarchy: parents grow a chevron gutter, their agents indent
-   beneath them along a guide line. */
-.session-row.has-agents,
+/* Agent hierarchy: spawners grow a chevron gutter, their agents indent one
+   16px step per level beneath them along a guide line, so an agent's own
+   agents (spawnDepth ≥ 2) read as a deeper branch. */
 .session-row.is-agent {
   position: relative;
-  padding-left: 26px;
+  padding-left: calc(10px + var(--agent-depth, 1) * 16px);
+}
+
+.session-row.has-agents {
+  position: relative;
+  padding-left: calc(10px + (var(--agent-depth, 0) + 1) * 16px);
 }
 
 .session-row.is-agent::before {
@@ -1035,7 +1040,7 @@ button:disabled {
   position: absolute;
   top: 5px;
   bottom: 5px;
-  left: 13px;
+  left: calc(13px + (var(--agent-depth, 1) - 1) * 16px);
   width: 1px;
   background: var(--line-strong);
 }
@@ -1092,7 +1097,7 @@ button:disabled {
 .row-agent-toggle {
   position: absolute;
   top: 9px;
-  left: 4px;
+  left: calc(4px + var(--agent-depth, 0) * 16px);
   display: grid;
   width: 19px;
   height: 19px;

@@ -3,13 +3,13 @@ import type { TrajectorySummary } from "../types";
 
 export interface SessionTreeEntry {
   trajectory: TrajectorySummary;
-  /** 0 for top-level sessions, 1 for agents nested beneath their parent. */
-  depth: 0 | 1;
-  /** Agent sessions attached beneath this entry. */
+  /** 0 for top-level sessions; each agent level nests one deeper. */
+  depth: number;
+  /** Agent sessions attached directly beneath this entry. */
   agentCount: number;
   /** Whether an entry with attached agents currently shows them. */
   expanded: boolean;
-  /** The parent's ref key, for nested agent entries. */
+  /** The spawner's ref key, for nested agent entries. */
   groupKey?: string;
   /** For nested workflow agents: the run they belong to. */
   workflowRunId?: string;
@@ -17,7 +17,7 @@ export interface SessionTreeEntry {
   visible: boolean;
 }
 
-/** The collapse-group an agent session belongs to: its parent's ref key. */
+/** The collapse-group an agent session belongs to: its spawner's ref key. */
 export function agentGroupKey(
   trajectory: TrajectorySummary,
 ): string | undefined {
@@ -30,14 +30,16 @@ export function agentGroupKey(
 }
 
 /**
- * Arranges a session list into a one-level hierarchy: agent sessions attach
- * beneath the session that spawned them, in launch order, and follow it into
- * whatever diary or starred group it lands in. Every input session appears in
- * the result exactly once — agents whose parent is absent (deleted, filtered
- * out, other library), starred agents (which pin like any starred session),
- * and agents of parents that are themselves agents all stay top-level. With
- * `nest: false` (searching, the starred view) the list passes through flat so
- * matches are never hidden inside a collapsed group.
+ * Arranges a session list into a tree: agent sessions attach beneath the
+ * session — or agent — that spawned them, in launch order, and follow their
+ * top-level ancestor into whatever diary or starred group it lands in.
+ * Agents belonging to one workflow run stay contiguous, after directly
+ * launched agents. Every input session appears in the result exactly once —
+ * agents whose spawner is absent (deleted, filtered out, other library),
+ * starred agents (which pin like any starred session), and agents whose
+ * parent links form a cycle all become top-level. With `nest: false`
+ * (searching, the starred view) the list passes through flat so matches are
+ * never hidden inside a collapsed group.
  */
 export function arrangeSessionTree(
   sessions: TrajectorySummary[],
@@ -58,57 +60,54 @@ export function arrangeSessionTree(
     }));
   }
 
-  const presentKeys = new Set(sessions.map(trajectoryRefKey));
-  const nestableKeys = new Set<string>();
+  const byKey = new Map(
+    sessions.map((trajectory) => [trajectoryRefKey(trajectory), trajectory]),
+  );
+  const parentOf = new Map<string, string>();
   for (const trajectory of sessions) {
     const key = trajectoryRefKey(trajectory);
     const groupKey = agentGroupKey(trajectory);
     if (
       groupKey !== undefined &&
       groupKey !== key &&
-      presentKeys.has(groupKey) &&
+      byKey.has(groupKey) &&
       !starredKeys.has(key)
     ) {
-      nestableKeys.add(key);
+      parentOf.set(key, groupKey);
+    }
+  }
+  // Corrupt links could form a cycle; the entry that would close one
+  // becomes top-level so every session stays reachable.
+  for (const key of [...parentOf.keys()]) {
+    const seen = new Set([key]);
+    let ancestor = parentOf.get(key);
+    while (ancestor !== undefined) {
+      if (seen.has(ancestor)) {
+        parentOf.delete(key);
+        break;
+      }
+      seen.add(ancestor);
+      ancestor = parentOf.get(ancestor);
     }
   }
 
   const childrenByParent = new Map<string, TrajectorySummary[]>();
   const topLevel: TrajectorySummary[] = [];
   for (const trajectory of sessions) {
-    const key = trajectoryRefKey(trajectory);
-    const groupKey = agentGroupKey(trajectory);
-    // An agent nests only beneath a top-level parent; anything murkier
-    // (missing parent, agent-of-an-agent) stays a plain row rather than
-    // disappearing inside an unreachable group.
-    if (
-      groupKey !== undefined &&
-      nestableKeys.has(key) &&
-      !nestableKeys.has(groupKey)
-    ) {
-      const children = childrenByParent.get(groupKey) ?? [];
-      children.push(trajectory);
-      childrenByParent.set(groupKey, children);
-    } else {
+    const parentKey = parentOf.get(trajectoryRefKey(trajectory));
+    if (parentKey === undefined) {
       topLevel.push(trajectory);
+      continue;
     }
+    const children = childrenByParent.get(parentKey) ?? [];
+    children.push(trajectory);
+    childrenByParent.set(parentKey, children);
   }
 
-  const entries: SessionTreeEntry[] = [];
-  for (const trajectory of topLevel) {
-    const key = trajectoryRefKey(trajectory);
-    const children = childrenByParent.get(key) ?? [];
-    const expanded = children.length > 0 && expandedGroups.has(key);
-    entries.push({
-      trajectory,
-      depth: 0,
-      agentCount: children.length,
-      expanded,
-      visible: true,
-    });
-    // Agents read in launch order beneath their parent; agents belonging to
-    // one workflow run stay contiguous (runs ordered by their first agent),
-    // after the interactively launched ones.
+  // Agents read in launch order beneath their spawner; one workflow run's
+  // agents stay contiguous (runs ordered by their first agent), after the
+  // directly launched ones.
+  const orderChildren = (children: TrajectorySummary[]) => {
     const launchOrder = [...children].sort((left, right) =>
       (left.updatedAt ?? "").localeCompare(right.updatedAt ?? ""),
     );
@@ -124,17 +123,37 @@ export function arrangeSessionTree(
       run.push(child);
       runs.set(runId, run);
     }
-    for (const child of [...direct, ...[...runs.values()].flat()]) {
-      entries.push({
-        trajectory: child,
-        depth: 1,
-        agentCount: 0,
-        expanded: false,
-        groupKey: key,
-        workflowRunId: child.agent?.workflowRunId,
-        visible: expanded,
-      });
+    return [...direct, ...[...runs.values()].flat()];
+  };
+
+  const entries: SessionTreeEntry[] = [];
+  const emit = (
+    trajectory: TrajectorySummary,
+    depth: number,
+    visible: boolean,
+  ) => {
+    const key = trajectoryRefKey(trajectory);
+    const children = orderChildren(childrenByParent.get(key) ?? []);
+    const expanded = children.length > 0 && expandedGroups.has(key);
+    entries.push({
+      trajectory,
+      depth,
+      agentCount: children.length,
+      expanded,
+      ...(depth > 0
+        ? {
+            groupKey: parentOf.get(key),
+            workflowRunId: trajectory.agent?.workflowRunId,
+          }
+        : {}),
+      visible,
+    });
+    for (const child of children) {
+      emit(child, depth + 1, visible && expanded);
     }
+  };
+  for (const trajectory of topLevel) {
+    emit(trajectory, 0, true);
   }
   return entries;
 }
