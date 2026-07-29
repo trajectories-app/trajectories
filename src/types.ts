@@ -62,6 +62,11 @@ export interface TrajectorySummary extends TrajectoryListing {
   model?: string;
   cwd?: string;
   gitBranch?: string;
+  /** Session that spawned this one (subagent transcripts only). */
+  parentId?: string;
+  agentType?: string;
+  agentDescription?: string;
+  spawnDepth?: number;
 }
 
 export interface StoredTrajectory extends TrajectorySummary {

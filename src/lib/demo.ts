@@ -294,6 +294,38 @@ export const demoLibrary: LibraryState = {
             cwd: "/Users/example/Code/trajectories",
           },
         ),
+        {
+          ...simpleTrajectory(
+            "claude-code",
+            "sub-explore-1",
+            "Map the adapter call sites and shared helpers",
+            "2026-07-27T14:48:00.000Z",
+            {
+              model: "claude-opus-4-8",
+              cwd: "/Users/example/Code/trajectories",
+            },
+          ),
+          parentId: "agent-a81d",
+          agentType: "Explore",
+          agentDescription: "Map adapter call sites",
+          spawnDepth: 1,
+        },
+        {
+          ...simpleTrajectory(
+            "claude-code",
+            "sub-review-1",
+            "Review the refactored adapter for regressions",
+            "2026-07-27T15:02:00.000Z",
+            {
+              model: "claude-opus-4-8",
+              cwd: "/Users/example/Code/trajectories",
+            },
+          ),
+          parentId: "agent-a81d",
+          agentType: "code-reviewer",
+          agentDescription: "Review adapter refactor",
+          spawnDepth: 1,
+        },
         simpleTrajectory(
           "claude-code",
           "agent-ff20",

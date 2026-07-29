@@ -1,6 +1,8 @@
 import {
   ArrowUp,
+  Bot,
   Check,
+  ChevronDown,
   ChevronLeft,
   Copy,
   Ellipsis,
@@ -707,7 +709,7 @@ export default function App() {
     }
     return list;
   }, [normalizedText, parsedQuery, searchResult, trajectories, viewKey]);
-  const filtered = useMemo(() => {
+  const filteredFlat = useMemo(() => {
     const visible = showingStarred || showEmpties
       ? matching
       : matching.filter((trajectory) => !isEmptyTrajectory(trajectory));
@@ -717,6 +719,56 @@ export default function App() {
         Number(starredKeys.has(trajectoryRefKey(left))),
     );
   }, [matching, showingStarred, showEmpties, starredKeys]);
+  // Session hierarchy: subagent transcripts carry the id of the session that
+  // spawned them. When that parent is visible too, its agents leave their own
+  // date positions and nest beneath it in spawn order; agents whose parent is
+  // filtered out (or who are pinned by a star) stay ordinary flat rows.
+  const [collapsedAgentParents, setCollapsedAgentParents] = useState<
+    Set<string>
+  >(() => new Set());
+  const { filtered, agentChildKeys, agentChildCounts } = useMemo(() => {
+    const keys = new Set(filteredFlat.map(trajectoryRefKey));
+    const childrenByParent = new Map<string, TrajectorySummary[]>();
+    const roots: TrajectorySummary[] = [];
+    for (const trajectory of filteredFlat) {
+      const key = trajectoryRefKey(trajectory);
+      const parentKey = trajectory.parentId
+        ? `${trajectory.source}:${trajectory.parentId}`
+        : undefined;
+      const pinned = !showingStarred && starredKeys.has(key);
+      if (parentKey && parentKey !== key && keys.has(parentKey) && !pinned) {
+        const siblings = childrenByParent.get(parentKey);
+        if (siblings) siblings.push(trajectory);
+        else childrenByParent.set(parentKey, [trajectory]);
+      } else {
+        roots.push(trajectory);
+      }
+    }
+    const rows: TrajectorySummary[] = [];
+    const childKeys = new Set<string>();
+    const childCounts = new Map<string, number>();
+    for (const root of roots) {
+      rows.push(root);
+      const rootKey = trajectoryRefKey(root);
+      const children = childrenByParent.get(rootKey);
+      if (!children) continue;
+      childCounts.set(rootKey, children.length);
+      if (collapsedAgentParents.has(rootKey)) continue;
+      // Oldest first: the agents read as the parent session's timeline.
+      children.sort((left, right) =>
+        (left.updatedAt ?? "").localeCompare(right.updatedAt ?? ""),
+      );
+      for (const child of children) {
+        rows.push(child);
+        childKeys.add(trajectoryRefKey(child));
+      }
+    }
+    return {
+      filtered: rows,
+      agentChildKeys: childKeys,
+      agentChildCounts: childCounts,
+    };
+  }, [collapsedAgentParents, filteredFlat, showingStarred, starredKeys]);
   const selectedKey = showingAll
     ? selectedAllKey
     : showingStarred
@@ -750,27 +802,32 @@ export default function App() {
     let openGroupId: string | undefined;
     let openHeader: Extract<SessionListRow, { kind: "header" }> | undefined;
     filtered.forEach((trajectory, filteredIndex) => {
-      const pinned =
-        !showingStarred && starredKeys.has(trajectoryRefKey(trajectory));
-      const group = pinned
-        ? { id: "starred", label: "Starred" }
-        : diaryGroupFor(trajectory.updatedAt);
-      if (group.id !== openGroupId) {
-        openGroupId = group.id;
-        openHeader = {
-          kind: "header",
-          id: group.id,
-          label: group.label,
-          count: 0,
-        };
-        rows.push(openHeader);
+      // Nested agent sessions stay in their parent's date group even when
+      // their own timestamps fall on another day.
+      const nested = agentChildKeys.has(trajectoryRefKey(trajectory));
+      if (!nested) {
+        const pinned =
+          !showingStarred && starredKeys.has(trajectoryRefKey(trajectory));
+        const group = pinned
+          ? { id: "starred", label: "Starred" }
+          : diaryGroupFor(trajectory.updatedAt);
+        if (group.id !== openGroupId) {
+          openGroupId = group.id;
+          openHeader = {
+            kind: "header",
+            id: group.id,
+            label: group.label,
+            count: 0,
+          };
+          rows.push(openHeader);
+        }
       }
       if (openHeader) openHeader.count += 1;
       rowIndexes[filteredIndex] = rows.length;
       rows.push({ kind: "session", trajectory, filteredIndex });
     });
     return { listRows: rows, sessionRowIndexes: rowIndexes };
-  }, [filtered, showingStarred, starredKeys]);
+  }, [agentChildKeys, filtered, showingStarred, starredKeys]);
   // Jump targets land with their date separator visible above them.
   const rowIndexWithHeader = (filteredIndex: number) => {
     const rowIndex = sessionRowIndexes[filteredIndex] ?? 0;
@@ -1254,6 +1311,27 @@ export default function App() {
     [selectedSummary, showingAll, showingStarred],
   );
 
+  const toggleAgentChildren = useCallback(
+    (parent: TrajectorySummary) => {
+      const parentKey = trajectoryRefKey(parent);
+      if (
+        !collapsedAgentParents.has(parentKey) &&
+        selectedSummary?.source === parent.source &&
+        selectedSummary.parentId === parent.id
+      ) {
+        // Collapsing would strand the selection on a hidden agent row.
+        selectTrajectory(parent);
+      }
+      setCollapsedAgentParents((current) => {
+        const next = new Set(current);
+        if (next.has(parentKey)) next.delete(parentKey);
+        else next.add(parentKey);
+        return next;
+      });
+    },
+    [collapsedAgentParents, selectTrajectory, selectedSummary],
+  );
+
   const toggleStarred = (trajectory: TrajectorySummary) => {
     const key = trajectoryRefKey(trajectory);
     const removingStar = starredKeys.has(key);
@@ -1290,13 +1368,24 @@ export default function App() {
     event: ReactKeyboardEvent<HTMLButtonElement>,
     index: number,
   ) => {
-    if (
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey ||
-      (event.key !== "ArrowUp" && event.key !== "ArrowDown")
-    ) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;
+    }
+    // The tree-view convention: Left folds a session's agents away, Right
+    // reveals them. Other Left/Right strokes fall through to the transcript.
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      const trajectory = filtered[index];
+      if (!trajectory || !agentChildCounts.has(trajectoryRefKey(trajectory))) {
+        return;
+      }
+      const collapsed = collapsedAgentParents.has(trajectoryRefKey(trajectory));
+      if (collapsed === (event.key === "ArrowRight")) {
+        event.preventDefault();
+        toggleAgentChildren(trajectory);
+      }
+      return;
+    }
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") {
       return;
     }
     event.preventDefault();
@@ -2049,6 +2138,10 @@ export default function App() {
                     const model = cleanModelName(trajectory.model);
                     const project = projectName(trajectory);
                     const rowSourceInfo = sourceDefinition(trajectory.source);
+                    const rowKey = trajectoryRefKey(trajectory);
+                    const nestedAgent = agentChildKeys.has(rowKey);
+                    const agentCount = agentChildCounts.get(rowKey);
+                    const agentsCollapsed = collapsedAgentParents.has(rowKey);
                     return (
                       <div
                         key={virtualRow.key}
@@ -2065,16 +2158,51 @@ export default function App() {
                         <button
                           className={`session-row ${
                             trajectory.syncError ? "has-sync-error" : ""
-                          } ${active ? "selected" : ""}`}
+                          } ${active ? "selected" : ""}${
+                            nestedAgent ? " is-agent-child" : ""
+                          }`}
                           data-session-index={row.filteredIndex}
                           aria-current={active ? "true" : undefined}
+                          aria-expanded={
+                            agentCount !== undefined
+                              ? !agentsCollapsed
+                              : undefined
+                          }
                           onClick={() => selectTrajectory(trajectory)}
                           onKeyDown={(event) =>
                             handleSessionRowKeyDown(event, row.filteredIndex)
                           }
                         >
                           <span className="session-row-title">
-                            {trajectoryTitle(trajectory)}
+                            {agentCount !== undefined ? (
+                              <span
+                                className={`agent-disclosure${
+                                  agentsCollapsed ? " is-collapsed" : ""
+                                }`}
+                                title={
+                                  agentsCollapsed
+                                    ? "Show agent sessions"
+                                    : "Hide agent sessions"
+                                }
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  toggleAgentChildren(trajectory);
+                                }}
+                              >
+                                <ChevronDown size={11} aria-hidden="true" />
+                              </span>
+                            ) : null}
+                            {nestedAgent ? (
+                              <Bot
+                                className="agent-child-icon"
+                                size={11}
+                                aria-hidden="true"
+                              />
+                            ) : null}
+                            {nestedAgent
+                              ? (trajectory.agentDescription ??
+                                trajectoryTitle(trajectory))
+                              : trajectoryTitle(trajectory)}
                           </span>
                           <span className="session-row-meta">
                             {showingAll ? (
@@ -2103,8 +2231,15 @@ export default function App() {
                                   showingStarred
                                     ? rowSourceInfo.label
                                     : null,
-                                  project,
+                                  nestedAgent
+                                    ? (trajectory.agentType ?? "Agent")
+                                    : project,
                                   model,
+                                  agentCount !== undefined
+                                    ? `${agentCount} agent${
+                                        agentCount === 1 ? "" : "s"
+                                      }`
+                                    : null,
                                   trajectory.syncError && !empty
                                     ? "Couldn't read"
                                     : null,

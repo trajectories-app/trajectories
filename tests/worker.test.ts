@@ -7,6 +7,7 @@ import test from "node:test";
 import {
   SUPPORTED_SOURCES,
   assembleOpenHandsEvents,
+  claudeCodeAgentContext,
   deepAgentsDependenciesAvailable,
   deriveTitle,
   normalizeListing,
@@ -79,6 +80,84 @@ test("normalizes a listed Codex rollout and derives its title", async () => {
   } finally {
     rmSync(root, { recursive: true });
   }
+});
+
+test("links a Claude Code subagent transcript to its spawning session", async () => {
+  const root = mkdtempSync(join(tmpdir(), "trajectories-claude-subagent-"));
+  const subagents = join(root, "parent-session", "subagents");
+  mkdirSync(subagents, { recursive: true });
+  const path = join(subagents, "agent-abc123.jsonl");
+  writeFileSync(
+    path,
+    [
+      {
+        type: "user",
+        message: { role: "user", content: "Survey the repository layout" },
+        timestamp: "2026-07-27T00:00:00.000Z",
+        sessionId: "parent-session",
+        agentId: "abc123",
+        isSidechain: true,
+        uuid: "u1",
+      },
+      {
+        type: "assistant",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "Survey complete." }],
+        },
+        timestamp: "2026-07-27T00:00:01.000Z",
+        sessionId: "parent-session",
+        agentId: "abc123",
+        isSidechain: true,
+        uuid: "u2",
+      },
+    ]
+      .map((line) => JSON.stringify(line))
+      .join("\n"),
+  );
+  writeFileSync(
+    join(subagents, "agent-abc123.meta.json"),
+    JSON.stringify({
+      agentType: "Explore",
+      description: "Survey repository layout",
+      toolUseId: "toolu_1",
+      spawnDepth: 1,
+    }),
+  );
+
+  try {
+    const trajectory = await normalizeListing("claude-code", {
+      id: "abc123",
+      path,
+    });
+    assert.equal(trajectory.parentId, "parent-session");
+    assert.equal(trajectory.agentType, "Explore");
+    assert.equal(trajectory.agentDescription, "Survey repository layout");
+    assert.equal(trajectory.spawnDepth, 1);
+    assert.equal(trajectory.title, "Survey the repository layout");
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+});
+
+test("subagent context tolerates a missing sidecar and ignores ordinary sessions", () => {
+  assert.deepEqual(
+    claudeCodeAgentContext(
+      "/store/project/parent-session/subagents/agent-def456.jsonl",
+    ),
+    { parentId: "parent-session" },
+  );
+  assert.deepEqual(
+    claudeCodeAgentContext(
+      "/store/project/parent-session/subagents/workflows/run-1/agent-def456.jsonl",
+    ),
+    { parentId: "parent-session" },
+  );
+  assert.equal(
+    claudeCodeAgentContext("/store/project/plain-session.jsonl"),
+    undefined,
+  );
+  assert.equal(claudeCodeAgentContext(undefined), undefined);
 });
 
 test("title derivation skips injected context and leading image markers", () => {
@@ -284,7 +363,7 @@ test("streams only changed trajectories and reports discovery failures as incomp
     sizeBytes: 12,
   };
   const fingerprint = JSON.stringify([
-    4,
+    5,
     listing.path,
     listing.updatedAt,
     listing.sizeBytes,

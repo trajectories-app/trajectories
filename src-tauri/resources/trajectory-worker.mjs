@@ -2677,7 +2677,7 @@ var FILE_SOURCES = /* @__PURE__ */ new Set([
   "openclaw",
   "pi"
 ]);
-var NORMALIZER_CACHE_VERSION = 4;
+var NORMALIZER_CACHE_VERSION = 5;
 var DEEP_AGENTS_DEPENDENCY_PROBE = [
   "from langchain_core.messages import AIMessage, HumanMessage, ToolMessage",
   "from langgraph.checkpoint.sqlite import SqliteSaver",
@@ -2722,9 +2722,36 @@ async function normalizeListing(source, listing) {
     ...listing,
     source,
     title: listing.title || deriveTitle(result.records, listing.id),
+    ...source === "claude-code" ? claudeCodeAgentContext(listing.path) : void 0,
     records: result.records,
     diagnostics: result.diagnostics
   };
+}
+function claudeCodeAgentContext(path) {
+  if (typeof path !== "string") return void 0;
+  const segments = path.split(/[\\/]/);
+  const subagentsIndex = segments.lastIndexOf("subagents");
+  const parentId = subagentsIndex > 0 ? segments[subagentsIndex - 1] : "";
+  if (!parentId) return void 0;
+  const context = { parentId };
+  let sidecar;
+  try {
+    sidecar = JSON.parse(
+      readFileSync(path.replace(/\.jsonl$/i, ".meta.json"), "utf8")
+    );
+  } catch {
+    return context;
+  }
+  if (typeof sidecar?.agentType === "string" && sidecar.agentType) {
+    context.agentType = sidecar.agentType;
+  }
+  if (typeof sidecar?.description === "string" && sidecar.description) {
+    context.agentDescription = sidecar.description;
+  }
+  if (Number.isInteger(sidecar?.spawnDepth) && sidecar.spawnDepth > 0) {
+    context.spawnDepth = sidecar.spawnDepth;
+  }
+  return context;
 }
 async function syncSource(source, limit) {
   const trajectories = [];
@@ -2834,6 +2861,8 @@ function trajectorySearchText(trajectory) {
     trajectory.id,
     trajectory.title,
     trajectory.path,
+    trajectory.agentType,
+    trajectory.agentDescription,
     ...trajectory.records.flatMap((record) => {
       if (record.role === "meta") {
         return [record.cwd, record.git_branch, record.model];
@@ -3069,6 +3098,7 @@ if (isMain) {
 export {
   SUPPORTED_SOURCES,
   assembleOpenHandsEvents,
+  claudeCodeAgentContext,
   deepAgentsDependenciesAvailable,
   deriveTitle,
   discoverSource,

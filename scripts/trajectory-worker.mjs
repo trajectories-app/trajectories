@@ -35,7 +35,7 @@ const FILE_SOURCES = new Set([
 ]);
 // Bump this alongside Rust's migration fingerprint whenever normalization
 // behavior changes and unchanged native transcripts need to be reprocessed.
-const NORMALIZER_CACHE_VERSION = 4;
+const NORMALIZER_CACHE_VERSION = 5;
 const DEEP_AGENTS_DEPENDENCY_PROBE = [
   "from langchain_core.messages import AIMessage, HumanMessage, ToolMessage",
   "from langgraph.checkpoint.sqlite import SqliteSaver",
@@ -90,9 +90,46 @@ export async function normalizeListing(source, listing) {
     ...listing,
     source,
     title: listing.title || deriveTitle(result.records, listing.id),
+    ...(source === "claude-code"
+      ? claudeCodeAgentContext(listing.path)
+      : undefined),
     records: result.records,
     diagnostics: result.diagnostics,
   };
+}
+
+/**
+ * Claude Code writes each subagent transcript beneath the session that
+ * spawned it — `<parentSessionId>/subagents/[workflows/<runId>/]agent-<id>.jsonl`
+ * with an `agent-<id>.meta.json` sidecar describing the spawn. Surface that
+ * linkage so the app can present a session and its agents as one hierarchy.
+ */
+export function claudeCodeAgentContext(path) {
+  if (typeof path !== "string") return undefined;
+  const segments = path.split(/[\\/]/);
+  const subagentsIndex = segments.lastIndexOf("subagents");
+  const parentId = subagentsIndex > 0 ? segments[subagentsIndex - 1] : "";
+  if (!parentId) return undefined;
+  const context = { parentId };
+  let sidecar;
+  try {
+    sidecar = JSON.parse(
+      readFileSync(path.replace(/\.jsonl$/i, ".meta.json"), "utf8"),
+    );
+  } catch {
+    // The sidecar is optional; the path alone still links the sessions.
+    return context;
+  }
+  if (typeof sidecar?.agentType === "string" && sidecar.agentType) {
+    context.agentType = sidecar.agentType;
+  }
+  if (typeof sidecar?.description === "string" && sidecar.description) {
+    context.agentDescription = sidecar.description;
+  }
+  if (Number.isInteger(sidecar?.spawnDepth) && sidecar.spawnDepth > 0) {
+    context.spawnDepth = sidecar.spawnDepth;
+  }
+  return context;
 }
 
 export async function syncSource(source, limit) {
@@ -218,6 +255,8 @@ function trajectorySearchText(trajectory) {
     trajectory.id,
     trajectory.title,
     trajectory.path,
+    trajectory.agentType,
+    trajectory.agentDescription,
     ...trajectory.records.flatMap((record) => {
       if (record.role === "meta") {
         return [record.cwd, record.git_branch, record.model];

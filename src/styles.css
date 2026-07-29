@@ -1029,6 +1029,71 @@ button:disabled {
     color-mix(in srgb, var(--selection-strong-fg) 25%, transparent);
 }
 
+/* Session hierarchy: agent sessions nest beneath the session that spawned
+   them, joined by a quiet corner connector; the parent row carries the
+   fold-away disclosure. */
+.agent-disclosure {
+  display: inline-grid;
+  width: 15px;
+  height: 15px;
+  margin-right: 2px;
+  place-items: center;
+  border-radius: 4px;
+  color: var(--muted);
+  vertical-align: -2px;
+  cursor: pointer;
+}
+
+.agent-disclosure:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.session-row.selected .agent-disclosure {
+  color: inherit;
+}
+
+.agent-disclosure svg {
+  transition: transform 0.15s ease;
+}
+
+.agent-disclosure.is-collapsed svg {
+  transform: rotate(-90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-disclosure svg {
+    transition: none;
+  }
+}
+
+.session-row.is-agent-child {
+  position: relative;
+  padding-left: 28px;
+}
+
+.session-row.is-agent-child::before {
+  content: "";
+  position: absolute;
+  top: -2px;
+  bottom: 58%;
+  left: 14px;
+  width: 8px;
+  border-left: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--line-strong);
+  border-bottom-left-radius: 6px;
+}
+
+.agent-child-icon {
+  margin-right: 4px;
+  color: var(--muted);
+  vertical-align: -1px;
+}
+
+.session-row.selected .agent-child-icon {
+  color: inherit;
+}
+
 .pane-empty,
 .content-empty {
   display: flex;

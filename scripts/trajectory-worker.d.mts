@@ -10,7 +10,20 @@ export function normalizeListing(
 ): Promise<{
   title: string;
   records: Array<Record<string, unknown>>;
+  parentId?: string;
+  agentType?: string;
+  agentDescription?: string;
+  spawnDepth?: number;
 }>;
+
+export function claudeCodeAgentContext(path: string | undefined):
+  | {
+      parentId: string;
+      agentType?: string;
+      agentDescription?: string;
+      spawnDepth?: number;
+    }
+  | undefined;
 
 export function deriveTitle(
   records: Array<
