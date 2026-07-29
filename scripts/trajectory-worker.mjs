@@ -35,7 +35,7 @@ const FILE_SOURCES = new Set([
 ]);
 // Bump this alongside Rust's migration fingerprint whenever normalization
 // behavior changes and unchanged native transcripts need to be reprocessed.
-const NORMALIZER_CACHE_VERSION = 5;
+const NORMALIZER_CACHE_VERSION = 6;
 const DEEP_AGENTS_DEPENDENCY_PROBE = [
   "from langchain_core.messages import AIMessage, HumanMessage, ToolMessage",
   "from langgraph.checkpoint.sqlite import SqliteSaver",
@@ -125,6 +125,9 @@ export function claudeCodeAgentContext(path) {
   }
   if (typeof sidecar?.description === "string" && sidecar.description) {
     context.agentDescription = sidecar.description;
+  }
+  if (typeof sidecar?.toolUseId === "string" && sidecar.toolUseId) {
+    context.toolUseId = sidecar.toolUseId;
   }
   if (Number.isInteger(sidecar?.spawnDepth) && sidecar.spawnDepth > 0) {
     context.spawnDepth = sidecar.spawnDepth;

@@ -345,6 +345,32 @@ details[open] > summary .trj-chevron {
   white-space: nowrap;
 }
 
+/* Jump from the tool call that spawned an agent to its own transcript. */
+.trj-agent-session-link {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border: 1px solid var(--trj-line);
+  border-radius: 999px;
+  color: var(--trj-muted);
+  background: transparent;
+  font: inherit;
+  font-size: var(--trj-caption-font-size);
+  cursor: pointer;
+}
+
+.trj-agent-session-link:hover {
+  color: var(--trj-text);
+  border-color: var(--trj-muted);
+}
+
+.trj-agent-session-link:focus-visible {
+  outline: 2px solid var(--trj-accent);
+  outline-offset: 1px;
+}
+
 .trj-activity-meta {
   flex: 0 0 auto;
   margin-left: auto;

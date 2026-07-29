@@ -131,6 +131,7 @@ test("nests agent sessions under their spawning session with fold-away disclosur
     agentType: "code-reviewer",
     agentDescription: "Review adapter refactor",
     spawnDepth: 1,
+    toolUseId: "toolu-review",
   };
   const orphan: TrajectorySummary = {
     ...summary("agent-orphan", "Orphaned agent transcript", "2026-07-26T12:00:00.000Z"),
@@ -158,7 +159,33 @@ test("nests agent sessions under their spawning session with fold-away disclosur
   backend.loadLibrary = async () => structuredClone(library);
   backend.loadTrajectory = async (_source, id) => {
     const trajectory = fixtures.find((item) => item.id === id);
-    return trajectory ? detail(trajectory) : null;
+    if (!trajectory) return null;
+    const stored = detail(trajectory);
+    if (id === parent.id) {
+      // The parent transcript carries the Agent call that spawned childLate.
+      stored.records = [
+        ...stored.records,
+        {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "toolu-review",
+              name: "Agent",
+              args: JSON.stringify({ description: "Review adapter refactor" }),
+            },
+          ],
+          timestamp: "2026-07-27T02:30:00.000Z",
+        },
+        {
+          role: "tool",
+          tool_call_id: "toolu-review",
+          content: "agent finished",
+          timestamp: "2026-07-27T02:40:00.000Z",
+        },
+      ];
+    }
+    return stored;
   };
   backend.searchTrajectories = async () => [];
   backend.loadOriginalTrajectory = async () => null;
@@ -244,6 +271,30 @@ test("nests agent sessions under their spawning session with fold-away disclosur
     await testing.screen.findByRole("heading", { name: parent.title });
     assert.equal(parentRow.getAttribute("aria-current"), "true");
     assert.equal(parentRow.getAttribute("aria-expanded"), "false");
+
+    // The Agent call in the parent transcript links to the agent's own
+    // transcript; opening it also unfolds the parent so the row is visible.
+    const transcriptLink = await testing.screen.findByRole("button", {
+      name: "Transcript",
+    });
+    assert.equal(
+      transcriptLink.title,
+      "Open the agent's transcript — Review adapter refactor",
+    );
+    testing.fireEvent.click(transcriptLink);
+    await testing.screen.findByRole("heading", { name: childLate.title });
+    assert.equal(
+      testing.screen
+        .getByRole("button", { name: /^Review adapter refactor/ })
+        .getAttribute("aria-current"),
+      "true",
+    );
+    assert.equal(
+      testing.screen
+        .getByRole("button", { name: /^Refactor the adapter/ })
+        .getAttribute("aria-expanded"),
+      "true",
+    );
   } finally {
     view.unmount();
     dom.window.close();

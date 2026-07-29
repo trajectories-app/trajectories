@@ -2677,7 +2677,7 @@ var FILE_SOURCES = /* @__PURE__ */ new Set([
   "openclaw",
   "pi"
 ]);
-var NORMALIZER_CACHE_VERSION = 5;
+var NORMALIZER_CACHE_VERSION = 6;
 var DEEP_AGENTS_DEPENDENCY_PROBE = [
   "from langchain_core.messages import AIMessage, HumanMessage, ToolMessage",
   "from langgraph.checkpoint.sqlite import SqliteSaver",
@@ -2747,6 +2747,9 @@ function claudeCodeAgentContext(path) {
   }
   if (typeof sidecar?.description === "string" && sidecar.description) {
     context.agentDescription = sidecar.description;
+  }
+  if (typeof sidecar?.toolUseId === "string" && sidecar.toolUseId) {
+    context.toolUseId = sidecar.toolUseId;
   }
   if (Number.isInteger(sidecar?.spawnDepth) && sidecar.spawnDepth > 0) {
     context.spawnDepth = sidecar.spawnDepth;

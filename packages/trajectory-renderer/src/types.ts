@@ -98,6 +98,17 @@ export type TrajectoryViewItem =
   | ReasoningTimelineItem
   | ToolGroupTimelineItem;
 
+/**
+ * A spawned-agent transcript reachable from a tool call, keyed by the tool
+ * call id that launched it. The host application resolves the target and
+ * performs the navigation.
+ */
+export interface AgentSessionLink {
+  /** Short human label for the agent's transcript, e.g. its description. */
+  label?: string;
+  onOpen: () => void;
+}
+
 export interface TrajectoryStats {
   messages: number;
   userMessages: number;

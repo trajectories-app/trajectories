@@ -20,6 +20,7 @@ export {
 } from "./summaries";
 export type { ToolAction, ToolActionKind } from "./summaries";
 export type {
+  AgentSessionLink,
   MessageTimelineItem,
   ReasoningTimelineItem,
   RenderableTrajectory,

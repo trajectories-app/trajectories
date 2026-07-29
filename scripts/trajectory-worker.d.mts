@@ -14,6 +14,7 @@ export function normalizeListing(
   agentType?: string;
   agentDescription?: string;
   spawnDepth?: number;
+  toolUseId?: string;
 }>;
 
 export function claudeCodeAgentContext(path: string | undefined):
@@ -22,6 +23,7 @@ export function claudeCodeAgentContext(path: string | undefined):
       agentType?: string;
       agentDescription?: string;
       spawnDepth?: number;
+      toolUseId?: string;
     }
   | undefined;
 

@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  ArrowUpRight,
   Bot,
   Box,
   ChevronDown,
@@ -46,6 +47,7 @@ import { formatMessageTimestamp, formatTimestamp } from "./timestamps";
 import { MessageContent } from "./MessageContent";
 import { TrajectoryMarkdown } from "./TrajectoryMarkdown";
 import type {
+  AgentSessionLink,
   MessageTimelineItem,
   ReasoningTimelineItem,
   RenderableTrajectory,
@@ -71,6 +73,12 @@ export interface TrajectoryRendererProps {
   metadataCollapsed?: boolean;
   onMetadataCollapsedChange?: (collapsed: boolean) => void;
   scrollElement?: HTMLElement | null;
+  /**
+   * Transcripts of agents spawned by this session, keyed by the tool call id
+   * that launched each one. Matching tool rows gain a link that opens the
+   * agent's transcript.
+   */
+  agentSessions?: Record<string, AgentSessionLink>;
 }
 
 const ACTION_ICONS: Record<ToolActionKind, LucideIcon> = {
@@ -301,10 +309,12 @@ function ToolActionRow({
   item,
   expanded,
   onExpandedChange,
+  agentSession,
 }: {
   item: ToolTimelineItem;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
+  agentSession?: AgentSessionLink;
 }) {
   const action = toolAction(item);
   const Icon = ACTION_ICONS[action.kind];
@@ -318,6 +328,26 @@ function ToolActionRow({
           <span className="trj-activity-title" title={action.detail}>
             {action.label}
           </span>
+          {agentSession ? (
+            <button
+              type="button"
+              className="trj-agent-session-link"
+              title={
+                agentSession.label
+                  ? `Open the agent's transcript — ${agentSession.label}`
+                  : "Open the agent's transcript"
+              }
+              onClick={(event) => {
+                // A click inside <summary> would also toggle the disclosure.
+                event.preventDefault();
+                event.stopPropagation();
+                agentSession.onOpen();
+              }}
+            >
+              Transcript
+              <ArrowUpRight size={11} aria-hidden="true" />
+            </button>
+          ) : null}
           <span className="trj-activity-meta">{action.resultMeta}</span>
         </>
       }
@@ -353,11 +383,13 @@ function ToolCluster({
   itemKey,
   expandedKeys,
   setExpanded,
+  agentSessions,
 }: {
   item: ToolGroupTimelineItem;
   itemKey: string;
   expandedKeys: Set<string>;
   setExpanded: (key: string, expanded: boolean) => void;
+  agentSessions?: Record<string, AgentSessionLink>;
 }) {
   if (item.tools.length === 1) {
     const only = item.tools[0];
@@ -367,6 +399,7 @@ function ToolCluster({
         item={only}
         expanded={expandedKeys.has(rowKey)}
         onExpandedChange={(next) => setExpanded(rowKey, next)}
+        agentSession={agentSessions?.[only.id]}
       />
     );
   }
@@ -395,6 +428,7 @@ function ToolCluster({
                 item={tool}
                 expanded={expandedKeys.has(rowKey)}
                 onExpandedChange={(next) => setExpanded(rowKey, next)}
+                agentSession={agentSessions?.[tool.id]}
               />
             );
           })}
@@ -476,6 +510,7 @@ function TimelineItemView({
   setExpanded,
   onOpenUrl,
   now,
+  agentSessions,
 }: {
   item: TrajectoryViewItem;
   itemKey: string;
@@ -484,6 +519,7 @@ function TimelineItemView({
   setExpanded: (key: string, expanded: boolean) => void;
   onOpenUrl?: (url: string) => void | Promise<void>;
   now: number;
+  agentSessions?: Record<string, AgentSessionLink>;
 }) {
   if (item.type === "tools") {
     return (
@@ -492,6 +528,7 @@ function TimelineItemView({
         itemKey={itemKey}
         expandedKeys={expandedKeys}
         setExpanded={setExpanded}
+        agentSessions={agentSessions}
       />
     );
   }
@@ -536,6 +573,7 @@ export function TrajectoryRenderer({
   metadataCollapsed = false,
   onMetadataCollapsedChange,
   scrollElement,
+  agentSessions,
 }: TrajectoryRendererProps) {
   const timeline = useMemo(
     () => buildTrajectoryViewTimeline(trajectory.records),
@@ -925,6 +963,7 @@ export function TrajectoryRenderer({
                     setExpanded={setActivityExpanded}
                     onOpenUrl={onOpenUrl}
                     now={timestampNow}
+                    agentSessions={agentSessions}
                   />
                 </div>
               );
@@ -941,6 +980,7 @@ export function TrajectoryRenderer({
                   setExpanded={setActivityExpanded}
                   onOpenUrl={onOpenUrl}
                   now={timestampNow}
+                  agentSessions={agentSessions}
                 />
               );
             })}

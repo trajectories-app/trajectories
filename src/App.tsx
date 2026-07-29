@@ -32,7 +32,11 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { TrajectoryRenderer, trajectoryStats } from "@trajectories/renderer";
+import {
+  TrajectoryRenderer,
+  trajectoryStats,
+  type AgentSessionLink,
+} from "@trajectories/renderer";
 import { CommandPalette, type PaletteAction, type PaletteSession } from "./CommandPalette";
 import { Inspector } from "./Inspector";
 import { SessionSpine } from "./SessionSpine";
@@ -1332,6 +1336,57 @@ export default function App() {
     [collapsedAgentParents, selectTrajectory, selectedSummary],
   );
 
+  // Jump from the tool call that spawned an agent to the agent's transcript.
+  // Whatever currently hides the target row — an active search, a folded
+  // parent, a view without the agent — is cleared so the selection can land.
+  const openAgentSession = useCallback(
+    (child: TrajectorySummary) => {
+      if (queryActive) setQuery("");
+      if (child.parentId) {
+        const parentKey = `${child.source}:${child.parentId}`;
+        setCollapsedAgentParents((current) => {
+          if (!current.has(parentKey)) return current;
+          const next = new Set(current);
+          next.delete(parentKey);
+          return next;
+        });
+      }
+      if (showingStarred && !starredKeys.has(trajectoryRefKey(child))) {
+        setViewMode("source");
+        setSource(child.source);
+        setSelectedIds((current) => ({
+          ...current,
+          [child.source]: child.id,
+        }));
+        return;
+      }
+      selectTrajectory(child);
+    },
+    [queryActive, selectTrajectory, showingStarred, starredKeys],
+  );
+
+  const agentSessions = useMemo(():
+    | Record<string, AgentSessionLink>
+    | undefined => {
+    if (!selectedSummary) return undefined;
+    const children = (
+      library?.sources[selectedSummary.source]?.trajectories ?? []
+    ).filter(
+      (trajectory) =>
+        trajectory.parentId === selectedSummary.id && trajectory.toolUseId,
+    );
+    if (!children.length) return undefined;
+    return Object.fromEntries(
+      children.map((child) => [
+        child.toolUseId!,
+        {
+          label: child.agentDescription ?? child.agentType,
+          onOpen: () => openAgentSession(child),
+        },
+      ]),
+    );
+  }, [library, openAgentSession, selectedSummary]);
+
   const toggleStarred = (trajectory: TrajectorySummary) => {
     const key = trajectoryRefKey(trajectory);
     const removingStar = starredKeys.has(key);
@@ -2460,6 +2515,7 @@ export default function App() {
                       assistantLabel={selectedSourceInfo.label}
                       chrome="minimal"
                       onOpenUrl={RUNNING_IN_TAURI ? openUrl : undefined}
+                      agentSessions={agentSessions}
                       scrollElement={
                         showingWelcome || trajectoryFindOpen
                           ? undefined

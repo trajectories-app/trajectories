@@ -134,6 +134,7 @@ test("links a Claude Code subagent transcript to its spawning session", async ()
     assert.equal(trajectory.agentType, "Explore");
     assert.equal(trajectory.agentDescription, "Survey repository layout");
     assert.equal(trajectory.spawnDepth, 1);
+    assert.equal(trajectory.toolUseId, "toolu_1");
     assert.equal(trajectory.title, "Survey the repository layout");
   } finally {
     rmSync(root, { recursive: true });
@@ -363,7 +364,7 @@ test("streams only changed trajectories and reports discovery failures as incomp
     sizeBytes: 12,
   };
   const fingerprint = JSON.stringify([
-    5,
+    6,
     listing.path,
     listing.updatedAt,
     listing.sizeBytes,

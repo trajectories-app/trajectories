@@ -67,6 +67,8 @@ export interface TrajectorySummary extends TrajectoryListing {
   agentType?: string;
   agentDescription?: string;
   spawnDepth?: number;
+  /** Tool call in the parent transcript that launched this agent. */
+  toolUseId?: string;
 }
 
 export interface StoredTrajectory extends TrajectorySummary {

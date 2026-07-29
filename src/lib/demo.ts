@@ -251,6 +251,81 @@ function emptyTrajectory(
   };
 }
 
+// A Claude Code session that spawned two agents; its Agent tool calls line
+// up with the children's toolUseId so the transcript links work in the demo.
+const claudeCodeParentDemo: StoredTrajectory = {
+  ...simpleTrajectory(
+    "claude-code",
+    "agent-a81d",
+    "Refactor the transcript adapter",
+    "2026-07-27T15:06:00.000Z",
+    {
+      model: "claude-opus-4-8",
+      cwd: "/Users/example/Code/trajectories",
+    },
+  ),
+  records: [
+    {
+      role: "meta",
+      source: "claude-code",
+      cwd: "/Users/example/Code/trajectories",
+      model: "claude-opus-4-8",
+    },
+    {
+      role: "user",
+      content: "Refactor the transcript adapter",
+      timestamp: "2026-07-27T14:45:00.000Z",
+    },
+    {
+      role: "assistant",
+      content: null,
+      tool_calls: [
+        {
+          id: "toolu-demo-explore",
+          name: "Agent",
+          args: JSON.stringify({
+            description: "Map adapter call sites",
+            subagent_type: "Explore",
+          }),
+        },
+      ],
+      timestamp: "2026-07-27T14:47:00.000Z",
+    },
+    {
+      role: "tool",
+      tool_call_id: "toolu-demo-explore",
+      content: "Reported the adapter call sites and shared helpers.",
+      timestamp: "2026-07-27T14:52:00.000Z",
+    },
+    {
+      role: "assistant",
+      content: null,
+      tool_calls: [
+        {
+          id: "toolu-demo-review",
+          name: "Agent",
+          args: JSON.stringify({
+            description: "Review adapter refactor",
+            subagent_type: "code-reviewer",
+          }),
+        },
+      ],
+      timestamp: "2026-07-27T15:00:00.000Z",
+    },
+    {
+      role: "tool",
+      tool_call_id: "toolu-demo-review",
+      content: "No regressions found.",
+      timestamp: "2026-07-27T15:04:00.000Z",
+    },
+    {
+      role: "assistant",
+      content: "Done — the adapter is refactored and reviewed.",
+      timestamp: "2026-07-27T15:06:00.000Z",
+    },
+  ],
+};
+
 export const demoLibrary: LibraryState = {
   version: 2,
   firstLaunch: false,
@@ -284,16 +359,7 @@ export const demoLibrary: LibraryState = {
       syncedAt: "2026-07-27T17:45:00.000Z",
       complete: true,
       trajectories: [
-        simpleTrajectory(
-          "claude-code",
-          "agent-a81d",
-          "Refactor the transcript adapter",
-          "2026-07-27T15:06:00.000Z",
-          {
-            model: "claude-opus-4-8",
-            cwd: "/Users/example/Code/trajectories",
-          },
-        ),
+        claudeCodeParentDemo,
         {
           ...simpleTrajectory(
             "claude-code",
@@ -309,6 +375,7 @@ export const demoLibrary: LibraryState = {
           agentType: "Explore",
           agentDescription: "Map adapter call sites",
           spawnDepth: 1,
+          toolUseId: "toolu-demo-explore",
         },
         {
           ...simpleTrajectory(
@@ -325,6 +392,7 @@ export const demoLibrary: LibraryState = {
           agentType: "code-reviewer",
           agentDescription: "Review adapter refactor",
           spawnDepth: 1,
+          toolUseId: "toolu-demo-review",
         },
         simpleTrajectory(
           "claude-code",
