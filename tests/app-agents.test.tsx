@@ -116,6 +116,24 @@ function detail(summary: TrajectorySummary): StoredTrajectory {
         },
         {
           role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "toolu_3",
+              name: "SendMessage",
+              args: '{"to":"agent-1","summary":"Follow up on the audit","message":"Dig into the cache too."}',
+            },
+          ],
+          timestamp: "2026-07-27T11:45:00.000Z",
+        },
+        {
+          role: "tool",
+          tool_call_id: "toolu_3",
+          content: "Follow-up delivered.",
+          timestamp: "2026-07-27T11:50:00.000Z",
+        },
+        {
+          role: "assistant",
           content: "Both agents reported back.",
           timestamp: "2026-07-27T12:00:00.000Z",
         },
@@ -343,12 +361,19 @@ test("agent sessions nest, link, and navigate between parent and child", async (
       ),
     );
 
-    // The parent transcript links each spawning Task call to its agent, and
-    // opening one selects the agent (auto-expanding its group).
-    const openAudit = await testing.screen.findByRole("button", {
+    // The parent transcript links every call that references an agent: the
+    // spawning Task call and the follow-up SendMessage addressed to it. The
+    // message row summarizes as an agent action rather than a generic tool.
+    const openAuditButtons = await testing.screen.findAllByRole("button", {
       name: "Open agent session — Audit the worker",
     });
-    testing.fireEvent.click(openAudit);
+    assert.equal(openAuditButtons.length, 2);
+    assert.ok(
+      testing.screen.getByText("Messaged an agent — Follow up on the audit"),
+    );
+    // Opening via the follow-up message selects the agent (auto-expanding
+    // its group), same as the spawning call.
+    testing.fireEvent.click(openAuditButtons[1]);
     await testing.screen.findByRole("heading", { name: "Audit the worker" });
     assert.ok(
       testing.screen

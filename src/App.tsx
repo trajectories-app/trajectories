@@ -48,6 +48,7 @@ import {
   parseSessionQuery,
   projectName,
 } from "./lib/searchQuery";
+import { agentCallTargets, agentLaunchLabel } from "./lib/agentLinks";
 import {
   agentGroupKey,
   arrangeSessionTree,
@@ -1397,29 +1398,26 @@ export default function App() {
       (trajectory) => agentGroupKey(trajectory) === key,
     );
   }, [allTrajectories, selectedSummary]);
+  // Every call site that references an agent links to it: the spawning Task
+  // call and any follow-up SendMessage calls addressed to the agent's id.
+  const selectedAgentCallTargets = useMemo(
+    () =>
+      agentCallTargets(selectedTrajectory?.records, selectedAgentChildren),
+    [selectedAgentChildren, selectedTrajectory],
+  );
   const selectedAgentLaunches = useMemo(() => {
     const launches: Record<string, { label: string }> = {};
-    for (const child of selectedAgentChildren) {
-      const toolUseId = child.agent?.toolUseId;
-      if (toolUseId) {
-        launches[toolUseId] = {
-          label:
-            child.agent?.description ??
-            child.agent?.agentType ??
-            trajectoryTitle(child),
-        };
-      }
+    for (const [toolCallId, child] of selectedAgentCallTargets) {
+      launches[toolCallId] = { label: agentLaunchLabel(child) };
     }
     return launches;
-  }, [selectedAgentChildren]);
+  }, [selectedAgentCallTargets]);
   const openAgentLaunch = useCallback(
     (toolCallId: string) => {
-      const child = selectedAgentChildren.find(
-        (trajectory) => trajectory.agent?.toolUseId === toolCallId,
-      );
+      const child = selectedAgentCallTargets.get(toolCallId);
       if (child) revealSession(child);
     },
-    [revealSession, selectedAgentChildren],
+    [revealSession, selectedAgentCallTargets],
   );
 
   const selectedParentSummary = useMemo(() => {

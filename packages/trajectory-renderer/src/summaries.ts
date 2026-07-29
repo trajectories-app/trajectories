@@ -36,8 +36,10 @@ const KIND_BY_NAME: Array<[ToolActionKind, RegExp]> = [
   ["search", /^(grep|rg|ripgrep|search|code_search|find_text|web_search|websearch|search_web)$/],
   ["list", /^(ls|list|list_dir|list_directory|list_files|glob|find|tree)$/],
   ["fetch", /^(web_fetch|webfetch|fetch|fetch_url|http_get|curl|browse|open_url|visit)$/],
-  ["agent", /^(task|agent|subagent|dispatch_agent|spawn_agent)$/],
+  ["agent", /^(task|agent|subagent|dispatch_agent|spawn_agent|sendmessage|send_message|message_agent)$/],
 ];
+
+const AGENT_MESSAGE_NAME = /^(sendmessage|send_message|message_agent)$/;
 
 function argsRecord(item: ToolTimelineItem): Record<string, unknown> | undefined {
   return item.args && typeof item.args === "object" && !Array.isArray(item.args)
@@ -218,6 +220,19 @@ export function toolAction(item: ToolTimelineItem): ToolAction {
       : { kind, label: humanizeToolName(item.name), resultMeta: meta };
   }
   if (kind === "agent") {
+    // Follow-up messages to an already-running agent summarize by what was
+    // sent; launches summarize by the task they delegate.
+    if (AGENT_MESSAGE_NAME.test(coreToolName(item.name))) {
+      const summary = stringArg(args, ["summary", "message", "content"]);
+      return {
+        kind,
+        label: summary
+          ? `Messaged an agent — ${truncate(firstLine(summary), 48)}`
+          : "Messaged an agent",
+        detail: summary,
+        resultMeta: meta,
+      };
+    }
     const description = stringArg(args, ["description", "prompt", "task"]);
     return {
       kind,

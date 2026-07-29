@@ -91,8 +91,9 @@ Claude Code stores each subagent transcript beside its parent session
 (`<session>/subagents/agent-*.jsonl` with a `.meta.json` sidecar). The worker
 links these to the session that spawned them, and the app presents the
 relationship end to end: agents nest beneath their parent in the session list
-behind a collapse toggle, the parent transcript's Task calls link to each
-agent's transcript, and an agent's transcript links back to the parent —
+behind a collapse toggle, the parent transcript's Task calls and follow-up
+SendMessage calls link to each agent's transcript, and an agent's transcript
+links back to the parent —
 scrolled to and highlighting the exact call that launched it. Agents whose
 parent is missing or filtered out fall back to ordinary rows, and searching
 flattens the hierarchy so a match can never hide inside a collapsed group.

@@ -111,6 +111,28 @@ test("tool actions summarize verb-first with human units", () => {
   );
 });
 
+test("agent launches and follow-up messages summarize as agent actions", () => {
+  const launch = toolAction(
+    tool("Task", { description: "Audit the worker", prompt: "…" }),
+  );
+  assert.equal(launch.kind, "agent");
+  assert.equal(launch.label, "Ran an agent — Audit the worker");
+
+  const message = toolAction(
+    tool("SendMessage", {
+      to: "a4206d04a9575f0e8",
+      summary: "Fix: icons need scaleAspectFit",
+      message: "The change didn't actually enlarge the icons…",
+    }),
+  );
+  assert.equal(message.kind, "agent");
+  assert.equal(message.label, "Messaged an agent — Fix: icons need scaleAspectFit");
+
+  const bare = toolAction(tool("send_message", { to: "a1" }));
+  assert.equal(bare.kind, "agent");
+  assert.equal(bare.label, "Messaged an agent");
+});
+
 test("model identifiers clean up for display", () => {
   assert.equal(cleanModelName("moonshotai/kimi-k2.6"), "Kimi K2.6");
   assert.equal(cleanModelName("claude-opus-4-8"), "Opus 4.8");
